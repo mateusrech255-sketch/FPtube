@@ -20,6 +20,15 @@ object NetworkSecurityUtils {
 
     private val SAFE_ID_REGEX = Regex("""^[a-zA-Z0-9._-]+$""")
 
+    fun upgradeToHttps(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        return if (trimmed.startsWith("http://", ignoreCase = true)) {
+            "https://" + trimmed.substring(7)
+        } else {
+            trimmed
+        }
+    }
+
     /**
      * Verifica se a URL é segura para conexão externa (previne SSRF para redes locais/privadas).
      */
@@ -150,11 +159,11 @@ object NetworkSecurityUtils {
         maxRedirects: Int = 8,
         connectTimeoutMs: Int = 10000,
         readTimeoutMs: Int = 15000,
-        requireHttps: Boolean = false,
+        requireHttps: Boolean = true,
         headers: Map<String, String> = emptyMap(),
         preserveCookies: Boolean = true
     ): Pair<String, HttpURLConnection>? {
-        var currentUrl = startUrl.trim()
+        var currentUrl = upgradeToHttps(startUrl)
         var redirects = 0
         val cookies = mutableMapOf<String, String>()
 
@@ -193,10 +202,10 @@ object NetworkSecurityUtils {
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location") ?: return null
-                    val nextUrl = if (location.startsWith("http://") || location.startsWith("https://")) {
-                        location
+                    val nextUrl = if (location.startsWith("http://", ignoreCase = true) || location.startsWith("https://", ignoreCase = true)) {
+                        upgradeToHttps(location)
                     } else {
-                        URL(URL(currentUrl), location).toString()
+                        upgradeToHttps(URL(URL(currentUrl), location).toString())
                     }
                     currentUrl = nextUrl
                     redirects++

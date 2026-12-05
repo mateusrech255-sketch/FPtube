@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,31 +19,26 @@ enum class EngineState {
 @Singleton
 class EngineManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val pluginManager: PluginManager,
-    private val nativeEngine: NativeEngine
+    private val nativeEngine: NativeEngine,
+    private val engineConfigUpdater: EngineConfigUpdater
 ) {
     private val _state = MutableStateFlow(EngineState.UNINITIALIZED)
     val state = _state.asStateFlow()
 
     val isInitialized = MutableStateFlow(false)
 
-    private val _dlpVersion = MutableStateFlow<String?>("1.0.0-pure-kotlin")
+    private val _dlpVersion = MutableStateFlow<String?>(EngineRulesConfig.DEFAULT_RULES_VERSION)
     val dlpVersion = _dlpVersion.asStateFlow()
 
     private val _isUpdateAvailable = MutableStateFlow(false)
     val isUpdateAvailable = _isUpdateAvailable.asStateFlow()
-
-    private val _oauth2Code = MutableStateFlow<String?>(null)
-    val oauth2Code = _oauth2Code.asStateFlow()
-
-    private val _isAuthenticating = MutableStateFlow(false)
-    val isAuthenticating = _isAuthenticating.asStateFlow()
 
     private val manifestCache = LruCache<String, Pair<Long, EngineOperationResult<VideoInfo>>>(50)
     private val CACHE_TTL = 10 * 60 * 1000L
 
     private val initMutex = Mutex()
     private var initDeferred: Deferred<Boolean>? = null
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var failureCount = 0
     private var lastFailureTimestamp = 0L
@@ -64,7 +58,7 @@ class EngineManager @Inject constructor(
             return it.await()
         }
 
-        val deferred = CoroutineScope(Dispatchers.IO).async {
+        val deferred = backgroundScope.async {
             performInitialization()
         }
         initDeferred = deferred
@@ -90,9 +84,18 @@ class EngineManager @Inject constructor(
     private suspend fun performInitialization(): Boolean = withContext(Dispatchers.IO) {
         _state.value = EngineState.INITIALIZING
         try {
-            _dlpVersion.value = "1.0.0-pure-kotlin"
+            val activeRules = engineConfigUpdater.loadCachedOrDefault()
+            _dlpVersion.value = "pure-kotlin-${activeRules.rulesVersion}"
             _state.value = EngineState.READY
             isInitialized.value = true
+
+            // Atualização automática não-bloqueante de regras JSON via HTTPS (com fallback 100% offline)
+            backgroundScope.launch {
+                val updated = engineConfigUpdater.checkAndUpdateIfDue()
+                if (updated) {
+                    _dlpVersion.value = "pure-kotlin-${engineConfigUpdater.currentConfig.rulesVersion}"
+                }
+            }
             true
         } catch (e: Exception) {
             AppLogger.e("ENGINE INIT FAILED", "EngineManager", e)
@@ -107,25 +110,30 @@ class EngineManager @Inject constructor(
         return initialize()
     }
 
-    suspend fun checkUpdate(): Boolean = false
-
-    suspend fun updateYtDlp(): String? = null
+    suspend fun checkUpdate(force: Boolean = false): Boolean {
+        val updated = engineConfigUpdater.checkAndUpdateIfDue(force = force)
+        if (updated) {
+            _dlpVersion.value = "pure-kotlin-${engineConfigUpdater.currentConfig.rulesVersion}"
+        }
+        _isUpdateAvailable.value = false
+        return updated
+    }
 
     suspend fun clearBinaries() = withContext(Dispatchers.IO) {
         _state.value = EngineState.READY
         isInitialized.value = true
-        _dlpVersion.value = "1.0.0-pure-kotlin"
+        _dlpVersion.value = "pure-kotlin-${engineConfigUpdater.currentConfig.rulesVersion}"
         initDeferred = null
     }
-
-    fun isFeatureAvailable(id: String): Boolean = pluginManager.isPluginInstalled(id)
-    fun getFeaturePath(id: String): String? = pluginManager.getPluginPath(id)
 
     suspend fun fetchFastMetadata(url: String): EngineOperationResult<FastVideoInfo> {
         val normalizedUrl = PlatformDetector.normalize(url)
         val platform = PlatformDetector.detect(normalizedUrl)
 
         if (platform == Platform.YOUTUBE) {
+            if (!EnginePolicyHolder.current.allowYouTube) {
+                return EngineOperationResult.ExtractionError("O YouTube não é suportado nesta edição do aplicativo.")
+            }
             val nativeJson = try {
                 nativeEngine.fetchNativeMetadata(normalizedUrl)
             } catch (e: Exception) {
@@ -227,7 +235,10 @@ class EngineManager @Inject constructor(
         return YoutubeDLUtils.fetchGenericMetadata(normalizedUrl)
     }
 
-    suspend fun fetchFormats(url: String, useOAuth2: Boolean, forceRefresh: Boolean = false): EngineOperationResult<VideoInfo> {
+    suspend fun fetchFormats(url: String, useOAuth2: Boolean = false, forceRefresh: Boolean = false): EngineOperationResult<VideoInfo> {
+        if (PlatformDetector.detect(url) == Platform.YOUTUBE && !EnginePolicyHolder.current.allowYouTube) {
+            return EngineOperationResult.ExtractionError("O YouTube não é suportado nesta edição do aplicativo.")
+        }
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             manifestCache.get(url)?.let { (timestamp, result) ->
@@ -256,10 +267,5 @@ class EngineManager @Inject constructor(
         }
 
         return result
-    }
-
-    suspend fun authenticateOAuth2() = withContext(Dispatchers.IO) {
-        _oauth2Code.value = null
-        _isAuthenticating.value = false
     }
 }

@@ -6,9 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,7 +19,6 @@ class DatabaseLogger @Inject constructor(
     private val MAX_LOGS = 1000
     private val DELETE_BATCH = 200
     private val insertCounter = java.util.concurrent.atomic.AtomicInteger(0)
-    private val SHEETS_URL = "https://script.google.com/macros/s/AKfycbz-5N7TVgT0bWznDo8LAxc2rXSdV2CM5xrGaxVoyXwv0oxHnNmedb9JUJ1YzePTu37z/exec"
 
     override fun i(message: String, tag: String) = log("INFO", tag, message)
     override fun w(message: String, tag: String, throwable: Throwable?) = log("WARNING", tag, message, throwable)
@@ -48,12 +44,6 @@ class DatabaseLogger @Inject constructor(
                     throwable = stackTrace
                 )
                 database.logDao().insert(entity)
-
-                val toSheets = settingsManager.logsToSheets.first()
-                // Apenas envia se for erro e se a telemetria estiver explicitamente ativa
-                if (toSheets && level == "ERROR") {
-                    sendErrorToSheets(entity)
-                }
 
                 // Verifica contagem periodicamente (a cada 50 inserções) para evitar COUNT(*) em cada log
                 if (insertCounter.incrementAndGet() % 50 == 0) {
@@ -91,36 +81,4 @@ class DatabaseLogger @Inject constructor(
     }
 
     private fun sanitize(input: String): String = sanitizeLogText(input)
-
-    private fun sendErrorToSheets(log: LogEntity) {
-        var conn: HttpURLConnection? = null
-        try {
-            val json = JSONObject().apply {
-                put("model", android.os.Build.MODEL)
-                put("android_version", android.os.Build.VERSION.RELEASE)
-                put("tag", log.tag)
-                put("message", log.message)
-                put("throwable", log.throwable ?: "N/A")
-            }
-
-            val url = URL(SHEETS_URL)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5000
-                readTimeout = 5000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-            }
-
-            conn.outputStream.use { os ->
-                val input = json.toString().toByteArray(Charsets.UTF_8)
-                os.write(input, 0, input.size)
-            }
-            conn.responseCode
-        } catch (_: Exception) {
-            // fail silently
-        } finally {
-            conn?.disconnect()
-        }
-    }
 }

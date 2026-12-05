@@ -3,4 +3,13 @@
     <string name="share_via">Share via</string>
     <string name="error_prefix">Error: %1$s</string>
     <string name="eta_remaining">%1$s remaining</string>
+    <string name="notif_channel_progress_name">Download Progress</string>
+    <string name="notif_channel_completed_name">Completed Downloads</string>
+    <string name="notif_default_title">FPtube Download</string>
+    <string name="notif_preparing">Preparing download…</string>
+    <string name="notif_starting">Starting…</string>
+    <string name="notif_downloading_title">Downloading — %1$s</string>
+    <string name="notif_downloading_status">Downloading • %1$s • %2$s</string>
+    <string name="notif_completed_title">Download completed</string>
+    <string name="notif_failed_title">Download failed</string>
 </resources>

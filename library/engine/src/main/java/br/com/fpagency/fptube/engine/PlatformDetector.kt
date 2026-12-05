@@ -14,7 +14,7 @@ object PlatformDetector {
             Pattern.CASE_INSENSITIVE
         ),
         Platform.INSTAGRAM to Pattern.compile(
-            """^(https?://)?(www\.|m\.)?instagram\.com/(p|reels|reel|tv)/.*$""",
+            """^(https?://)?(www\.|m\.)?(instagram\.com|instagr\.am)/.*$""",
             Pattern.CASE_INSENSITIVE
         ),
         Platform.KWAI to Pattern.compile(

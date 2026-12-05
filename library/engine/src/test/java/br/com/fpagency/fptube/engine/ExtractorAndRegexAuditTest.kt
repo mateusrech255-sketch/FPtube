@@ -28,18 +28,23 @@ class ExtractorAndRegexAuditTest {
         )
 
         // 2. Instagram Regexes
-        val origShortcode = Regex("""instagram\.com/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+        val origShortcode = Regex("""(?:instagram\.com|instagr\.am)/(?:p|reel|reels|tv|share/p|share/reel|stories/[^/]+|[^/]+/p|[^/]+/reel)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
         val igUrls = listOf(
             "https://www.instagram.com/reel/C8abc_123-X/?igsh=xyz",
             "https://instagram.com/p/C9xyz123/",
             "https://m.instagram.com/reels/D0123456/",
-            "https://www.instagram.com/tv/TV_CODE_99/"
+            "https://www.instagram.com/tv/TV_CODE_99/",
+            "https://www.instagram.com/p/Dfr0DInkf5j/?img_index=5&jplx=MTI2d3NicDQ5YXJwNw==",
+            "https://www.instagram.com/share/p/Dfr0DInkf5j/",
+            "https://instagr.am/p/Dfr0DInkf5j/",
+            "https://www.instagram.com/souoallan/p/Dfr0DInkf5j/"
         )
         for (u in igUrls) {
             assertEquals(
                 origShortcode.find(u)?.groupValues,
                 InstagramExtractor.SHORTCODE_REGEX.find(u)?.groupValues
             )
+            assertEquals("Dfr0DInkf5j", InstagramExtractor.extractShortcode("https://www.instagram.com/p/Dfr0DInkf5j/?img_index=5&jplx=MTI2d3NicDQ5YXJwNw=="))
         }
 
         // 3. TikTok Rehydration Regex
@@ -213,6 +218,21 @@ class ExtractorAndRegexAuditTest {
         assertNotNull(res2)
         assertEquals("https://scontent.cdninstagram.com/v/versions.mp4", res2!!.mediaUrl)
         assertEquals("Legenda direta", res2.fastInfo.title)
+
+        // Caso 3: Post de Carrossel de Fotos (ex: img_index=5)
+        val photoHtml = """
+            <html><body>
+            <meta property="og:image" content="https://scontent.cdninstagram.com/photo_slide5.jpg" />
+            <meta property="og:title" content="4. Notion (vira AppFlowy)" />
+            <script>contextJSON = "{\"display_url\":\"https:\\/\\/scontent.cdninstagram.com\\/photo_slide5.jpg\",\"username\":\"souoallan\"}";</script>
+            </body></html>
+        """.trimIndent()
+        val res3 = InstagramExtractor.parseHtml("https://www.instagram.com/p/Dfr0DInkf5j/?img_index=5", "Dfr0DInkf5j", photoHtml)
+        assertNotNull(res3)
+        assertEquals("https://scontent.cdninstagram.com/photo_slide5.jpg", res3!!.mediaUrl)
+        assertEquals("souoallan", res3.fastInfo.author)
+        assertEquals("4. Notion (vira AppFlowy)", res3.fastInfo.title)
+        assertEquals("jpg", res3.consolidatedFormats.first().ext)
     }
 
     @Test

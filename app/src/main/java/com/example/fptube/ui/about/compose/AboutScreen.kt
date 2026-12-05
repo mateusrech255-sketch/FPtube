@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.com.fpagency.fptube.BuildConfig
 import br.com.fpagency.fptube.R
 import br.com.fpagency.fptube.core.ui.R as UiR
 import br.com.fpagency.fptube.core.ui.components.*
@@ -104,7 +105,7 @@ fun AboutScreen(
                 text = versionInfo,
                 modifier = Modifier
                     .padding(8.dp)
-                    .clickable { onVersionClick() },
+                    .clickable(enabled = BuildConfig.DEBUG) { onVersionClick() },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )

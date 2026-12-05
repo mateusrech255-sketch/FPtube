@@ -21,3 +21,12 @@ captures/
 .idea/workspace.xml
 .idea/navEditor.xml
 .idea/assetWizardSettings.xml
+
+# Logs, debug artifacts & sensitive test dumps
+*.log
+*_result.json
+full_audit.json
+view.xml
+youtubedl.txt
+*cookies*
+

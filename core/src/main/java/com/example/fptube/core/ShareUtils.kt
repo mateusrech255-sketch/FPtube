@@ -10,7 +10,7 @@ import java.io.File
 object ShareUtils {
 
     fun shareFile(context: Context, path: String?, type: String?) {
-        if (path == null) return
+        if (path.isNullOrBlank()) return
         try {
             val uri = if (path.startsWith("content://")) {
                 Uri.parse(path)
@@ -22,8 +22,14 @@ object ShareUtils {
             }
 
             if (uri != null) {
+                val resolvedMime = context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }
+                    ?: when {
+                        type.equals("audio", ignoreCase = true) || type.equals("Áudio", ignoreCase = true) -> "audio/*"
+                        type.equals("image", ignoreCase = true) || type.equals("foto", ignoreCase = true) -> "image/*"
+                        else -> "video/*"
+                    }
                 val intent = Intent(Intent.ACTION_SEND).apply {
-                    this.type = if (type == "audio") "audio/*" else "video/*"
+                    this.type = resolvedMime
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }

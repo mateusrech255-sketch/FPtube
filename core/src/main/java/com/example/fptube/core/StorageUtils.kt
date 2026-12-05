@@ -10,15 +10,18 @@ import java.io.File
 object StorageUtils {
 
     fun deleteFile(context: Context, path: String?): Boolean {
-        if (path == null) return false
+        if (path.isNullOrBlank()) return false
         return try {
             if (path.startsWith("content://")) {
                 val uri = Uri.parse(path)
-                // Tenta via ContentResolver primeiro (MediaStore ou SAF)
-                val deleted = context.contentResolver.delete(uri, null, null)
+                val deleted = try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (sec: SecurityException) {
+                    AppLogger.w("Sem permissão de escrita direta sobre URI (ex.: pós-reinstalação): $path", "StorageUtils", sec)
+                    0
+                }
                 if (deleted > 0) return true
-                
-                // Fallback via DocumentFile
+
                 val doc = DocumentFile.fromSingleUri(context, uri)
                 doc?.delete() ?: false
             } else {
@@ -32,34 +35,36 @@ object StorageUtils {
     }
 
     fun renameFile(context: Context, path: String?, newName: String): String? {
-        if (path == null) return null
+        if (path.isNullOrBlank()) return null
         return try {
             if (path.startsWith("content://")) {
                 val uri = Uri.parse(path)
-                
-                // Tenta via MediaStore se for um URI de mídia
+
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
                 }
                 try {
                     val updated = context.contentResolver.update(uri, values, null, null)
                     if (updated > 0) return path
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     // Ignora erro e tenta via DocumentFile
                 }
 
-                // Fallback via DocumentFile (SAF)
                 val doc = DocumentFile.fromSingleUri(context, uri)
                 if (doc?.renameTo(newName) == true) {
-                    path // URI geralmente permanece o mesmo no SAF
+                    path
                 } else null
             } else {
                 val file = File(path)
                 if (file.exists()) {
                     val ext = file.extension
-                    val finalName = if (newName.contains(".")) newName else "$newName.$ext"
+                    val sanitized = newName.replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_").trim()
+                    if (sanitized.isBlank()) return null
+                    val finalName = if (sanitized.contains(".") || ext.isBlank()) sanitized else "$sanitized.$ext"
                     val newFile = File(file.parent, finalName)
-                    if (file.renameTo(newFile)) newFile.absolutePath else null
+                    if (file.parentFile?.canonicalPath == newFile.parentFile?.canonicalPath && file.renameTo(newFile)) {
+                        newFile.absolutePath
+                    } else null
                 } else null
             }
         } catch (e: Exception) {

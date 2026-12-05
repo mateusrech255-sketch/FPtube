@@ -9,6 +9,8 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.*
 import javax.inject.Inject
 import androidx.hilt.work.HiltWorkerFactory
+import br.com.fpagency.fptube.engine.EngineDistributionPolicy
+import br.com.fpagency.fptube.engine.EnginePolicyHolder
 import br.com.fpagency.fptube.engine.Platform
 import br.com.fpagency.fptube.engine.PlatformDetector
 import br.com.fpagency.fptube.engine.YoutubeDLConfig
@@ -35,13 +37,19 @@ class FPtubeApplication : Application(), Configuration.Provider {
     
     override fun onCreate() {
         super.onCreate()
+        EnginePolicyHolder.configure(
+            EngineDistributionPolicy(
+                allowYouTube = BuildConfig.ALLOW_YOUTUBE,
+                allowWatermarkRemoval = BuildConfig.ALLOW_WATERMARK_REMOVAL
+            )
+        )
         AppLogger.init(dbLogger)
         
         applicationScope.launch(Dispatchers.IO) {
             br.com.fpagency.fptube.core.StorageAuditManager.performEmergencyCleanup(this@FPtubeApplication)
             // Pre-warm PlatformDetector & YoutubeDLConfig para eliminar latência do primeiro toque
-            PlatformDetector.detect("https://www.youtube.com/watch?v=prewarm")
-            YoutubeDLConfig.getUserAgent(Platform.YOUTUBE)
+            PlatformDetector.detect("https://www.instagram.com/")
+            YoutubeDLConfig.getUserAgent(Platform.INSTAGRAM)
             engineManager.initialize()
         }
     }

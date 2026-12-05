@@ -185,7 +185,6 @@ fun LogsTab(viewModel: DiagnosticViewModel) {
 @Composable
 fun LogSettingsTab(viewModel: DiagnosticViewModel) {
     val logsEnabled by viewModel.logsEnabled.collectAsState()
-    val logsToSheets by viewModel.logsToSheets.collectAsState()
     val logFailures by viewModel.logFailures.collectAsState()
     val logPerformance by viewModel.logPerformance.collectAsState()
 
@@ -198,13 +197,6 @@ fun LogSettingsTab(viewModel: DiagnosticViewModel) {
             description = stringResource(R.string.local_logs_desc),
             checked = logsEnabled,
             onCheckedChange = { viewModel.setLogsEnabled(it) }
-        )
-        
-        LogSwitchItem(
-            title = stringResource(R.string.send_errors_cloud),
-            description = stringResource(R.string.errors_cloud_desc),
-            checked = logsToSheets,
-            onCheckedChange = { viewModel.setLogsToSheets(it) }
         )
 
         LogSwitchItem(

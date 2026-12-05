@@ -99,10 +99,11 @@ object KwaiExtractor {
             return null
         }
 
-        val mediaUrl = decodeJsString(rawContentUrl)
-        if (!mediaUrl.startsWith("http://") && !mediaUrl.startsWith("https://")) {
+        val rawMedia = decodeJsString(rawContentUrl)
+        if (!rawMedia.startsWith("http://") && !rawMedia.startsWith("https://")) {
             return null
         }
+        val mediaUrl = NetworkSecurityUtils.upgradeToHttps(rawMedia)
 
         // 2. Extrair título / legenda
         val rawTitle = CAPTION_REGEX.find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }

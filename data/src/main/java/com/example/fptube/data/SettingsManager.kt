@@ -23,16 +23,12 @@ class SettingsManager(context: Context) {
         val DOWNLOAD_LOCATION_URI = stringPreferencesKey("download_location_uri")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LOGS_ENABLED = booleanPreferencesKey("logs_enabled")
-        val LOGS_TO_SHEETS = booleanPreferencesKey("logs_to_sheets")
         val LOG_LEVEL = stringPreferencesKey("log_level")
-        val INSTALLED_PLUGINS = stringSetPreferencesKey("installed_plugins")
-        val EXTERNAL_REPOSITORIES = stringSetPreferencesKey("external_repositories")
-        val USE_OAUTH2 = booleanPreferencesKey("use_oauth2")
         val LOG_FAILURES = booleanPreferencesKey("log_failures")
         val LOG_PERFORMANCE = booleanPreferencesKey("log_performance")
-        val AUTO_UPDATE_COMPONENTS = booleanPreferencesKey("auto_update_components")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
-        val HAS_ASKED_OVERLAY_PERMISSION = booleanPreferencesKey("has_asked_overlay_permission")
+        val LEGAL_ACCEPTED_VERSION = intPreferencesKey("legal_accepted_version")
+        val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
     }
 
     val simultaneousDownloads: Flow<Int> = dataStore.data.map { preferences ->
@@ -75,24 +71,8 @@ class SettingsManager(context: Context) {
         preferences[LOGS_ENABLED] ?: true
     }
 
-    val logsToSheets: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[LOGS_TO_SHEETS] ?: true
-    }
-
     val logLevel: Flow<String> = dataStore.data.map { preferences ->
         preferences[LOG_LEVEL] ?: "INFO"
-    }
-
-    val installedPlugins: Flow<Set<String>> = dataStore.data.map { preferences ->
-        preferences[INSTALLED_PLUGINS] ?: emptySet()
-    }
-
-    val externalRepositories: Flow<Set<String>> = dataStore.data.map { preferences ->
-        preferences[EXTERNAL_REPOSITORIES] ?: emptySet()
-    }
-
-    val useOAuth2: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[USE_OAUTH2] ?: false
     }
 
     val logFailures: Flow<Boolean> = dataStore.data.map { preferences ->
@@ -103,20 +83,24 @@ class SettingsManager(context: Context) {
         preferences[LOG_PERFORMANCE] ?: true
     }
 
-    val autoUpdateComponents: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[AUTO_UPDATE_COMPONENTS] ?: true
-    }
-
     val appLanguage: Flow<String> = dataStore.data.map { preferences ->
         preferences[APP_LANGUAGE] ?: "System"
     }
 
-    val hasAskedOverlayPermission: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[HAS_ASKED_OVERLAY_PERMISSION] ?: false
+    val legalAcceptedVersion: Flow<Int> = dataStore.data.map { preferences ->
+        preferences[LEGAL_ACCEPTED_VERSION] ?: 0
     }
 
-    suspend fun updateHasAskedOverlayPermission(value: Boolean) {
-        dataStore.edit { preferences -> preferences[HAS_ASKED_OVERLAY_PERMISSION] = value }
+    val notificationPromptShown: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[NOTIFICATION_PROMPT_SHOWN] ?: false
+    }
+
+    suspend fun updateLegalAcceptedVersion(version: Int) {
+        dataStore.edit { preferences -> preferences[LEGAL_ACCEPTED_VERSION] = version }
+    }
+
+    suspend fun updateNotificationPromptShown(value: Boolean) {
+        dataStore.edit { preferences -> preferences[NOTIFICATION_PROMPT_SHOWN] = value }
     }
 
     suspend fun updateSimultaneousDownloads(value: Int) {
@@ -165,44 +149,8 @@ class SettingsManager(context: Context) {
         dataStore.edit { preferences -> preferences[LOGS_ENABLED] = value }
     }
 
-    suspend fun updateLogsToSheets(value: Boolean) {
-        dataStore.edit { preferences -> preferences[LOGS_TO_SHEETS] = value }
-    }
-
     suspend fun updateLogLevel(value: String) {
         dataStore.edit { preferences -> preferences[LOG_LEVEL] = value }
-    }
-
-    suspend fun addInstalledPlugin(id: String) {
-        dataStore.edit { preferences ->
-            val current = preferences[INSTALLED_PLUGINS] ?: emptySet()
-            preferences[INSTALLED_PLUGINS] = current + id
-        }
-    }
-
-    suspend fun removeInstalledPlugin(id: String) {
-        dataStore.edit { preferences ->
-            val current = preferences[INSTALLED_PLUGINS] ?: emptySet()
-            preferences[INSTALLED_PLUGINS] = current - id
-        }
-    }
-
-    suspend fun addRepository(url: String) {
-        dataStore.edit { preferences ->
-            val current = preferences[EXTERNAL_REPOSITORIES] ?: emptySet()
-            preferences[EXTERNAL_REPOSITORIES] = current + url
-        }
-    }
-
-    suspend fun removeRepository(url: String) {
-        dataStore.edit { preferences ->
-            val current = preferences[EXTERNAL_REPOSITORIES] ?: emptySet()
-            preferences[EXTERNAL_REPOSITORIES] = current - url
-        }
-    }
-
-    suspend fun updateUseOAuth2(value: Boolean) {
-        dataStore.edit { preferences -> preferences[USE_OAUTH2] = value }
     }
 
     suspend fun updateLogFailures(value: Boolean) {
@@ -211,10 +159,6 @@ class SettingsManager(context: Context) {
 
     suspend fun updateLogPerformance(value: Boolean) {
         dataStore.edit { preferences -> preferences[LOG_PERFORMANCE] = value }
-    }
-
-    suspend fun updateAutoUpdateComponents(value: Boolean) {
-        dataStore.edit { preferences -> preferences[AUTO_UPDATE_COMPONENTS] = value }
     }
 
     suspend fun updateAppLanguage(value: String) {

@@ -22,10 +22,10 @@
     <string name="author_label">Autor: Engenheiro Android Sênior</string>
     <string name="license_label">Licença: MIT</string>
     <string name="libraries_label">Bibliotecas utilizadas:</string>
-    <string name="libraries_list">• yt-dlp Android\n• FFmpeg\n• Material Components\n• Room\n• DataStore\n• Navigation</string>
+    <string name="libraries_list">• Kotlin Coroutines &amp; Flow\n• Jetpack Compose &amp; Material 3\n• Media3 (ExoPlayer)\n• WorkManager &amp; Hilt\n• Room &amp; DataStore\n• Navigation</string>
     <string name="view_licenses">Ver Licenças</string>
     <string name="download_added">Download adicionado à fila</string>
-    <string name="invalid_url">Por favor, insira um link válido do YouTube</string>
+    <string name="invalid_url">Por favor, insira um link válido</string>
     <string name="shared_download_started">Download compartilhado iniciado</string>
     <string name="video_format">Vídeo</string>
     <string name="audio_format">Áudio</string>
@@ -212,7 +212,7 @@
     <string name="supported_platforms">Plataformas Suportadas</string>
     <string name="supported_platforms_desc">Veja a lista de sites compatíveis</string>
     <string name="compatible_platforms_title">Plataformas Compatíveis</string>
-    <string name="compatible_platforms_desc">O FPtube é compatível com os seguintes sites através do motor yt-dlp integrado:</string>
+    <string name="compatible_platforms_desc">O FPtube é compatível com os seguintes sites através do motor nativo em Kotlin puro:</string>
     <string name="drm_warning">Nota: Sites com DRM (Netflix, Disney+, etc) ou conteúdos privados que exigem login não são suportados para sua segurança.</string>
     <string name="support_header">SUPORTE</string>
     <string name="app_subtitle">Baixador de Vídeos e Mídias</string>
@@ -260,4 +260,18 @@
     <string name="cancel_selected" tools:ignore="MissingTranslation">Cancelar selecionados</string>
     <string name="error_friendly_msg" tools:ignore="MissingTranslation">Ocorreu um erro no download. Toque em \'Ver detalhes\' para a causa técnica.</string>
     <string name="eta_remaining" tools:ignore="MissingTranslation">%1$s restantes</string>
+    <string name="notif_permission_title" tools:ignore="MissingTranslation">Notificações de download</string>
+    <string name="notif_permission_rationale" tools:ignore="MissingTranslation">Permita notificações para acompanhar o progresso e saber quando o download concluir. Se preferir recusar, seus downloads continuarão funcionando normalmente.</string>
+    <string name="notif_permission_allow" tools:ignore="MissingTranslation">Permitir</string>
+    <string name="notif_permission_not_now" tools:ignore="MissingTranslation">Agora não</string>
+    <string name="legal_onboarding_title" tools:ignore="MissingTranslation">Bem-vindo ao FPtube</string>
+    <string name="legal_onboarding_subtitle" tools:ignore="MissingTranslation">Transparência, privacidade e uso responsável</string>
+    <string name="legal_onboarding_highlights_title" tools:ignore="MissingTranslation">Como seus dados são tratados</string>
+    <string name="legal_onboarding_highlights_body" tools:ignore="MissingTranslation">• Todos os downloads são salvos diretamente na galeria/pasta Downloads do Android sem pedir permissões invasivas de arquivos.\n• Histórico e registros técnicos permanecem apenas no seu dispositivo, sem telemetria em nuvem.\n• Nenhuma conta é exigida e nenhum código executável remoto é baixado.</string>
+    <string name="legal_onboarding_docs_header" tools:ignore="MissingTranslation">DOCUMENTOS LEGAIS</string>
+    <string name="legal_onboarding_read" tools:ignore="MissingTranslation">Ler</string>
+    <string name="legal_onboarding_checkbox" tools:ignore="MissingTranslation">Li e aceito os Termos de Serviço, a Política de Privacidade e o Aviso Legal, e reconheço que sou integralmente responsável pelos direitos autorais e pelo cumprimento dos termos das plataformas de origem.</string>
+    <string name="legal_onboarding_accept" tools:ignore="MissingTranslation">Concordar e Continuar</string>
+    <string name="legal_onboarding_decline" tools:ignore="MissingTranslation">Sair</string>
+    <string name="error_youtube_disabled_play" tools:ignore="MissingTranslation">Esta edição de loja (Google Play) não oferece suporte ao download de links do YouTube.</string>
 </resources>

@@ -28,13 +28,22 @@ object InstagramExtractor {
         }
     }
 
-    internal val SHORTCODE_REGEX = Regex("""instagram\.com/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    internal val SHORTCODE_REGEX = Regex(
+        """(?:instagram\.com|instagr\.am)/(?:p|reel|reels|tv|share/p|share/reel|stories/[^/]+|[^/]+/p|[^/]+/reel)/([A-Za-z0-9_-]+)""",
+        RegexOption.IGNORE_CASE
+    )
     internal val VIDEO_URL_ESCAPED_REGEX = Regex("""\\"video_url\\"\s*:\s*\\"((?:[^"\\]|\\.)+?)\\"""")
     internal val VIDEO_URL_DIRECT_REGEX = Regex(""""video_url"\s*:\s*"([^"]+)"""")
     internal val VIDEO_VERSIONS_URL_REGEX = Regex(""""video_versions"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"([^"]+)"""")
     internal val CONTENT_URL_REGEX = Regex(""""contentUrl"\s*:\s*"([^"]+)"""")
+    internal val OG_VIDEO_REGEX = Regex("""<meta[^>]*property=["']og:video(?::secure_url)?["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    internal val VIDEO_TAG_SRC_REGEX = Regex("""<video[^>]*src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    internal val SOURCE_TAG_SRC_REGEX = Regex("""<source[^>]*src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
     internal val DISPLAY_URL_ESCAPED_REGEX = Regex("""\\"display_url\\"\s*:\s*\\"((?:[^"\\]|\\.)+?)\\"""")
     internal val DISPLAY_URL_DIRECT_REGEX = Regex(""""display_url"\s*:\s*"([^"]+)"""")
+    internal val DISPLAY_RESOURCES_URL_REGEX = Regex("""\\"src\\"\s*:\s*\\"((?:[^"\\]|\\.)+?)\\"""")
+    internal val IMAGE_VERSIONS2_REGEX = Regex(""""image_versions2"\s*:\s*\{[^}]*"candidates"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"([^"]+)"""")
     internal val OG_IMAGE_REGEX = Regex("""<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     internal val EMBED_THUMB_REGEX = Regex("""class=["']EmbeddedMediaImage["'][^>]*src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     internal val USERNAME_ESCAPED_REGEX = Regex("""\\"username\\"\s*:\s*\\"((?:[^"\\]|\\.)+?)\\"""")
@@ -88,7 +97,14 @@ object InstagramExtractor {
             }
 
             if (parsed == null) {
-                return@withContext EngineOperationResult.ExtractionError("Não foi possível extrair a URL de vídeo do Instagram.")
+                val postHtml = fetchUrl("https://www.instagram.com/p/$shortcode/")
+                if (!postHtml.isNullOrBlank()) {
+                    parsed = parseHtml(url, shortcode, postHtml)
+                }
+            }
+
+            if (parsed == null) {
+                return@withContext EngineOperationResult.ExtractionError("Não foi possível extrair a URL de vídeo ou imagem do Instagram.")
             }
 
             putCached(url, parsed)
@@ -104,34 +120,45 @@ object InstagramExtractor {
 
         val ldVideoObj = JsonSafeUtils.extractLdJsonVideoObject(html)
 
-        // 1. Extrair URL do vídeo (escapada no contextJSON, direta, video_versions ou LD+JSON)
+        // 1. Extrair URL do vídeo
         val rawVideoUrl = VIDEO_URL_ESCAPED_REGEX.find(html)?.groupValues?.get(1)
             ?: VIDEO_URL_DIRECT_REGEX.find(html)?.groupValues?.get(1)
             ?: VIDEO_VERSIONS_URL_REGEX.find(html)?.groupValues?.get(1)
             ?: ldVideoObj?.optCleanString("contentUrl")?.takeIf { it.isNotEmpty() }
             ?: CONTENT_URL_REGEX.find(html)?.groupValues?.get(1)
+            ?: OG_VIDEO_REGEX.find(html)?.groupValues?.get(2)
+            ?: VIDEO_TAG_SRC_REGEX.find(html)?.groupValues?.get(1)
+            ?: SOURCE_TAG_SRC_REGEX.find(html)?.groupValues?.get(1)
 
-        if (rawVideoUrl.isNullOrBlank()) {
-            return null
-        }
-
-        val mediaUrl = unescapeInstagramString(rawVideoUrl)
-        if (!mediaUrl.startsWith("http://") && !mediaUrl.startsWith("https://")) {
-            return null
-        }
-
-        // 2. Extrair thumbnail
+        // 2. Extrair thumbnail / imagem principal
         val ldThumb = ldVideoObj?.let { obj ->
             obj.optJSONArray("thumbnailUrl")?.optString(0)?.takeIf { it != "null" && it.isNotBlank() }
                 ?: obj.optCleanString("thumbnailUrl").takeIf { it.isNotEmpty() }
+                ?: obj.optCleanString("image").takeIf { it.isNotEmpty() }
         }
         val rawThumb = DISPLAY_URL_ESCAPED_REGEX.find(html)?.groupValues?.get(1)
             ?: DISPLAY_URL_DIRECT_REGEX.find(html)?.groupValues?.get(1)
+            ?: DISPLAY_RESOURCES_URL_REGEX.find(html)?.groupValues?.get(1)
+            ?: IMAGE_VERSIONS2_REGEX.find(html)?.groupValues?.get(1)
             ?: ldThumb
             ?: EMBED_THUMB_REGEX.find(html)?.groupValues?.get(1)
             ?: OG_IMAGE_REGEX.find(html)?.groupValues?.get(1)
             ?: ""
         val thumbnail = unescapeInstagramString(rawThumb)
+
+        val isVideo = !rawVideoUrl.isNullOrBlank()
+        val rawMediaUrl = if (isVideo) {
+            unescapeInstagramString(rawVideoUrl)
+        } else if (thumbnail.isNotBlank()) {
+            thumbnail
+        } else {
+            return null
+        }
+
+        if (!rawMediaUrl.startsWith("http://") && !rawMediaUrl.startsWith("https://")) {
+            return null
+        }
+        val mediaUrl = NetworkSecurityUtils.upgradeToHttps(rawMediaUrl)
 
         // 3. Extrair autor/username
         val ldAuthor = ldVideoObj?.optJSONObject("author")?.optCleanString("name")
@@ -150,21 +177,23 @@ object InstagramExtractor {
             ?: ldVideoObj?.optCleanString("description")?.takeIf { it.isNotBlank() }
             ?: ldVideoObj?.optCleanString("name")?.takeIf { it.isNotBlank() }
             ?: OG_TITLE_REGEX.find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
-            ?: if (author.isNotBlank()) "Reel de @$author" else "Vídeo do Instagram"
+            ?: if (author.isNotBlank()) (if (isVideo) "Reel de @$author" else "Post de @$author") else (if (isVideo) "Vídeo do Instagram" else "Foto do Instagram")
 
         val title = unescapeInstagramString(rawCaption)
             .replace("\n", " ")
             .trim()
             .take(140)
-            .ifBlank { "Vídeo do Instagram" }
+            .ifBlank { if (isVideo) "Vídeo do Instagram" else "Foto do Instagram" }
 
         // 5. Duração e visualizações
-        val durationSeconds = (
-            DURATION_ESCAPED_REGEX.find(html)?.groupValues?.get(1)?.toDoubleOrNull()
-                ?: DURATION_DIRECT_REGEX.find(html)?.groupValues?.get(1)?.toDoubleOrNull()
-                ?: ldVideoObj?.let { YoutubeDLUtils.parseIso8601Duration(it.optCleanString("duration")).toDouble() }
-                ?: 0.0
+        val durationSeconds = if (isVideo) {
+            (
+                DURATION_ESCAPED_REGEX.find(html)?.groupValues?.get(1)?.toDoubleOrNull()
+                    ?: DURATION_DIRECT_REGEX.find(html)?.groupValues?.get(1)?.toDoubleOrNull()
+                    ?: ldVideoObj?.let { YoutubeDLUtils.parseIso8601Duration(it.optCleanString("duration")).toDouble() }
+                    ?: 0.0
             ).toInt().coerceAtLeast(0)
+        } else 0
 
         val viewCount = VIEW_COUNT_ESCAPED_REGEX.find(html)?.groupValues?.get(1)?.toLongOrNull()
             ?: VIEW_COUNT_DIRECT_REGEX.find(html)?.groupValues?.get(1)?.toLongOrNull()
@@ -173,65 +202,98 @@ object InstagramExtractor {
         val width = ldVideoObj?.optSafeInt("width", 720, minValue = 1) ?: 720
         val height = ldVideoObj?.optSafeInt("height", 1280, minValue = 1) ?: 1280
 
-        val formats = listOf(
-            VideoFormat(
-                formatId = "instagram_1080p",
-                url = mediaUrl,
-                ext = "mp4",
-                width = 1080,
-                height = 1920,
-                fps = 30,
-                vcodec = "h264",
-                acodec = "aac",
-                format = "1080p Full HD (MP4)",
-                formatNote = "1080p",
-                filesize = 0L,
-                tbr = 4500.0
-            ),
-            VideoFormat(
-                formatId = "instagram_720p",
-                url = mediaUrl,
-                ext = "mp4",
-                width = 720,
-                height = 1280,
-                fps = 30,
-                vcodec = "h264",
-                acodec = "aac",
-                format = "720p HD (MP4)",
-                formatNote = "720p",
-                filesize = 0L,
-                tbr = 2500.0
-            ),
-            VideoFormat(
-                formatId = "instagram_original",
-                url = mediaUrl,
-                ext = "mp4",
-                width = width,
-                height = height,
-                fps = 30,
-                vcodec = "h264",
-                acodec = "aac",
-                format = "Original (${minOf(width, height)}p MP4)",
-                formatNote = "${minOf(width, height)}p",
-                filesize = 0L,
-                tbr = 2000.0
-            ),
-            VideoFormat(
-                formatId = "instagram_audio",
-                url = mediaUrl,
-                ext = "m4a",
-                width = 0,
-                height = 0,
-                fps = 0,
-                vcodec = "none",
-                acodec = "aac",
-                format = "Audio M4A (128K)",
-                formatNote = "Audio 128K",
-                filesize = 0L,
-                tbr = 128.0,
-                abr = 128
+        val formats = if (isVideo) {
+            listOf(
+                VideoFormat(
+                    formatId = "instagram_1080p",
+                    url = mediaUrl,
+                    ext = "mp4",
+                    width = 1080,
+                    height = 1920,
+                    fps = 30,
+                    vcodec = "h264",
+                    acodec = "aac",
+                    format = "1080p Full HD (MP4)",
+                    formatNote = "1080p",
+                    filesize = 0L,
+                    tbr = 4500.0
+                ),
+                VideoFormat(
+                    formatId = "instagram_720p",
+                    url = mediaUrl,
+                    ext = "mp4",
+                    width = 720,
+                    height = 1280,
+                    fps = 30,
+                    vcodec = "h264",
+                    acodec = "aac",
+                    format = "720p HD (MP4)",
+                    formatNote = "720p",
+                    filesize = 0L,
+                    tbr = 2500.0
+                ),
+                VideoFormat(
+                    formatId = "instagram_original",
+                    url = mediaUrl,
+                    ext = "mp4",
+                    width = width,
+                    height = height,
+                    fps = 30,
+                    vcodec = "h264",
+                    acodec = "aac",
+                    format = "Original (${minOf(width, height)}p MP4)",
+                    formatNote = "${minOf(width, height)}p",
+                    filesize = 0L,
+                    tbr = 2000.0
+                ),
+                VideoFormat(
+                    formatId = "instagram_audio",
+                    url = mediaUrl,
+                    ext = "m4a",
+                    width = 0,
+                    height = 0,
+                    fps = 0,
+                    vcodec = "none",
+                    acodec = "aac",
+                    format = "Audio M4A (128K)",
+                    formatNote = "Audio 128K",
+                    filesize = 0L,
+                    tbr = 128.0,
+                    abr = 128
+                )
             )
-        )
+        } else {
+            listOf(
+                VideoFormat(
+                    formatId = "instagram_image_hd",
+                    url = mediaUrl,
+                    ext = "jpg",
+                    width = 1080,
+                    height = 1080,
+                    fps = 0,
+                    vcodec = "none",
+                    acodec = "none",
+                    format = "Foto Alta Qualidade (JPG)",
+                    formatNote = "Foto HD",
+                    filesize = 0L,
+                    tbr = 0.0
+                ),
+                VideoFormat(
+                    formatId = "instagram_image_sd",
+                    url = mediaUrl,
+                    ext = "jpg",
+                    width = 720,
+                    height = 720,
+                    fps = 0,
+                    vcodec = "none",
+                    acodec = "none",
+                    format = "Foto Qualidade Padrão (JPG)",
+                    formatNote = "Foto SD",
+                    filesize = 0L,
+                    tbr = 0.0
+                )
+            )
+        }
 
         val fastInfo = FastVideoInfo(
             title = title,

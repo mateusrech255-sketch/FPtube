@@ -8,22 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
-import br.com.fpagency.fptube.core.checkAllPermissions
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.os.Build
-import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.ContextCompat
-import android.content.pm.PackageManager
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -42,7 +27,6 @@ import br.com.fpagency.fptube.ui.developer.compose.DeveloperScreen
 import br.com.fpagency.fptube.ui.downloads.DownloadsScreen
 import br.com.fpagency.fptube.ui.search.compose.SearchScreen
 import br.com.fpagency.fptube.ui.settings.compose.SettingsScreen
-import br.com.fpagency.fptube.components.ComponentScreen
 import br.com.fpagency.fptube.diagnostic.DiagnosticScreen
 import br.com.fpagency.fptube.core.ui.R as UiR
 
@@ -52,7 +36,6 @@ sealed class Screen(val route: String, val labelRes: Int, val icon: ImageVector,
     object Settings : Screen("settings", UiR.string.settings, Icons.Outlined.Settings, Icons.Filled.Settings)
     
     // Internal screens
-    object Components : Screen("components", UiR.string.manage_components, Icons.Default.Build, Icons.Filled.Build)
     object About : Screen("about", UiR.string.about, Icons.Default.Info, Icons.Filled.Info)
     object Developer : Screen("developer", UiR.string.developer_mode, Icons.Default.BugReport, Icons.Filled.BugReport)
     object Diagnostic : Screen("diagnostic", UiR.string.diagnostic_panel, Icons.Default.Assessment, Icons.Filled.Assessment)
@@ -66,7 +49,6 @@ sealed class Screen(val route: String, val labelRes: Int, val icon: ImageVector,
 fun MainScreen(
     initialSharedUrl: String? = null,
     initialRoute: String? = null,
-    settingsManager: br.com.fpagency.fptube.data.SettingsManager,
     onUrlConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
@@ -76,55 +58,6 @@ fun MainScreen(
         Screen.Downloads,
         Screen.Settings
     )
-
-    var hasAllPermissions: Boolean by remember { mutableStateOf(checkAllPermissions(context)) }
-    var showPermissionPrompt: Boolean by remember { mutableStateOf(!hasAllPermissions) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        hasAllPermissions = checkAllPermissions(context)
-        showPermissionPrompt = false
-    }
-
-    if (showPermissionPrompt) {
-        AlertDialog(
-            onDismissRequest = { showPermissionPrompt = false },
-            title = { Text("Permissões Necessárias") },
-            text = { Text("Para gerenciar downloads em segundo plano, o FPtube precisa de acesso aos seus arquivos de mídia e notificações.") },
-            confirmButton = {
-                Button(onClick = {
-                    val permissionsToRequest = mutableListOf<String>()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-                        permissionsToRequest.add(Manifest.permission.READ_MEDIA_VIDEO)
-                        permissionsToRequest.add(Manifest.permission.READ_MEDIA_AUDIO)
-                        permissionsToRequest.add(Manifest.permission.READ_MEDIA_IMAGES)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            permissionsToRequest.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-                        }
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        permissionsToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    } else {
-                        permissionsToRequest.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        permissionsToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    }
-                    if (permissionsToRequest.isNotEmpty()) {
-                        permissionLauncher.launch(permissionsToRequest.toTypedArray())
-                    } else {
-                        showPermissionPrompt = false
-                    }
-                }) {
-                    Text("Conceder")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPermissionPrompt = false }) {
-                    Text("Agora não")
-                }
-            }
-        )
-    }
 
     LaunchedEffect(initialSharedUrl) {
         if (initialSharedUrl != null) {
@@ -136,48 +69,6 @@ fun MainScreen(
                 restoreState = true
             }
         }
-    }
-
-    val hasAskedOverlay by settingsManager.hasAskedOverlayPermission.collectAsState(initial = true)
-    var showOverlayPrompt by remember { mutableStateOf(false) }
-
-    LaunchedEffect(hasAskedOverlay, hasAllPermissions) {
-        if (hasAllPermissions && !hasAskedOverlay && !Settings.canDrawOverlays(context)) {
-            showOverlayPrompt = true
-        }
-    }
-
-    if (showOverlayPrompt) {
-        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
-        AlertDialog(
-            onDismissRequest = {
-                showOverlayPrompt = false
-                coroutineScope.launch { settingsManager.updateHasAskedOverlayPermission(true) }
-            },
-            title = { Text("Bolha flutuante") },
-            text = { Text("Deseja habilitar a sobreposição de tela para que o FPtube possa abrir popups rápidos sobre outros aplicativos quando você compartilhar links com ele?") },
-            confirmButton = {
-                Button(onClick = {
-                    showOverlayPrompt = false
-                    coroutineScope.launch { settingsManager.updateHasAskedOverlayPermission(true) }
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}")
-                    )
-                    context.startActivity(intent)
-                }) {
-                    Text("Ativar")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showOverlayPrompt = false
-                    coroutineScope.launch { settingsManager.updateHasAskedOverlayPermission(true) }
-                }) {
-                    Text("Agora não")
-                }
-            }
-        )
     }
 
     Scaffold(
@@ -269,7 +160,6 @@ fun MainScreen(
             composable(Screen.Settings.route) {
                 SettingsScreen(
                     onAboutClick = { navController.navigate(Screen.About.route) },
-                    onComponentCenterClick = { navController.navigate(Screen.Components.route) },
                     onDiagnosticClick = { navController.navigate(Screen.Diagnostic.route) }
                 )
             }
@@ -285,11 +175,6 @@ fun MainScreen(
             }
             composable(Screen.Developer.route) {
                 DeveloperScreen(
-                    onBackClick = { navController.popBackStack() }
-                )
-            }
-            composable(Screen.Components.route) {
-                ComponentScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }

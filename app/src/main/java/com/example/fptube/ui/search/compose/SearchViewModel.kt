@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import br.com.fpagency.fptube.BuildConfig
 import br.com.fpagency.fptube.core.ui.R
 import br.com.fpagency.fptube.core.AppLogger
 import br.com.fpagency.fptube.data.DownloadEntity
@@ -34,7 +35,7 @@ class SearchViewModel @Inject constructor(
     application: Application,
     private val repository: DownloadRepository,
     private val downloadManager: DownloadManager,
-    private val settingsManager: SettingsManager,
+    val settingsManager: SettingsManager,
     private val engineManager: EngineManager
 ) : AndroidViewModel(application) {
 
@@ -57,6 +58,9 @@ class SearchViewModel @Inject constructor(
                 delay(300)
                 val normUrl = PlatformDetector.normalize(url)
                 if (normUrl.isEmpty()) return@launch
+                if (!BuildConfig.ALLOW_YOUTUBE && PlatformDetector.detect(normUrl) == Platform.YOUTUBE) {
+                    return@launch
+                }
                 lastUrlProcessed = normUrl
 
                 val fastRes = engineManager.fetchFastMetadata(normUrl)
@@ -65,8 +69,7 @@ class SearchViewModel @Inject constructor(
                     _uiState.value = SearchUiState.FastMetadataReady(fastInfo, isScanningFormats = true)
 
                     if (engineManager.awaitEngineReady()) {
-                        val oauth2 = settingsManager.useOAuth2.first()
-                        val result = engineManager.fetchFormats(normUrl, useOAuth2 = oauth2, forceRefresh = false)
+                        val result = engineManager.fetchFormats(normUrl, forceRefresh = false)
                         if (result is EngineOperationResult.Success) {
                             val info = result.data
                             val extra = result.extraData as? Pair<*, *>
@@ -111,6 +114,11 @@ class SearchViewModel @Inject constructor(
             val platform = PlatformDetector.detect(normalizedUrl)
             val platMs = System.currentTimeMillis() - tStartPlat
 
+            if (!BuildConfig.ALLOW_YOUTUBE && platform == Platform.YOUTUBE) {
+                _uiState.value = SearchUiState.Error(app.getString(R.string.error_youtube_disabled_play))
+                return@launch
+            }
+
             val platformMsg = if (platform != Platform.UNKNOWN && platform != Platform.OTHER) {
                 app.getString(R.string.platform_detected, platform.displayName)
             } else {
@@ -134,8 +142,7 @@ class SearchViewModel @Inject constructor(
                     }
 
                     val tStartFormats = System.currentTimeMillis()
-                    val oauth2 = settingsManager.useOAuth2.first()
-                    val result = engineManager.fetchFormats(normalizedUrl, useOAuth2 = oauth2, forceRefresh = false)
+                    val result = engineManager.fetchFormats(normalizedUrl, forceRefresh = false)
                     val formatsMs = System.currentTimeMillis() - tStartFormats
                     val totalMs = System.currentTimeMillis() - t0
 

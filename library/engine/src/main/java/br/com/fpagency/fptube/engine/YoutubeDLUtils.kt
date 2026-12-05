@@ -136,7 +136,7 @@ object YoutubeDLUtils {
                 readTimeout = 5000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", VISIONOS_USER_AGENT)
+                setRequestProperty("User-Agent", YoutubeDLConfig.getCurrentRules().visionOsUserAgent)
             }
 
             val payload = JSONObject().apply {
@@ -172,7 +172,7 @@ object YoutubeDLUtils {
                 requestMethod = "GET"
                 connectTimeout = 5000
                 readTimeout = 5000
-                setRequestProperty("User-Agent", VISIONOS_USER_AGENT)
+                setRequestProperty("User-Agent", YoutubeDLConfig.getCurrentRules().visionOsUserAgent)
             }
             if (conn2.responseCode == 200) {
                 val html = NetworkSecurityUtils.readBoundedText(conn2.inputStream)
@@ -244,8 +244,9 @@ object YoutubeDLUtils {
                 for (i in 0 until arr.length()) {
                     val f = arr.optJSONObject(i) ?: continue
                     if (f.optBoolean("isDrc", false)) continue
-                    val streamUrl = f.optCleanString("url", "")
-                    if (streamUrl.isBlank() || (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://"))) continue
+                    val rawStreamUrl = f.optCleanString("url", "")
+                    if (rawStreamUrl.isBlank() || (!rawStreamUrl.startsWith("http://") && !rawStreamUrl.startsWith("https://"))) continue
+                    val streamUrl = NetworkSecurityUtils.upgradeToHttps(rawStreamUrl)
 
                     val itag = f.optSafeInt("itag", 0, minValue = 0)
                     val mimeType = f.optCleanString("mimeType", "video/mp4")
@@ -346,7 +347,7 @@ object YoutubeDLUtils {
                     readTimeout = 8000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("User-Agent", VISIONOS_USER_AGENT)
+                    setRequestProperty("User-Agent", YoutubeDLConfig.getCurrentRules().visionOsUserAgent)
                     setRequestProperty("Origin", "https://www.youtube.com")
                     if (!visitorData.isNullOrBlank()) {
                         setRequestProperty("X-Goog-Visitor-Id", visitorData)
@@ -428,6 +429,9 @@ object YoutubeDLUtils {
             return@withContext EngineOperationResult.ExtractionError("URL bloqueada por política de segurança.")
         }
         val platform = PlatformDetector.detect(url)
+        if (platform == Platform.YOUTUBE && !EnginePolicyHolder.current.allowYouTube) {
+            return@withContext EngineOperationResult.ExtractionError("O YouTube não é suportado nesta edição do aplicativo.")
+        }
         if (platform == Platform.YOUTUBE) {
             if (!forceRefresh) {
                 synchronized(formatsCache) {
@@ -472,7 +476,8 @@ object YoutubeDLUtils {
             if (extractedFormats.isEmpty() && vId != null) {
                 var conn: HttpURLConnection? = null
                 try {
-                    val pipedUrl = "https://pipedapi.kavin.rocks/streams/$vId"
+                    val pipedHost = YoutubeDLConfig.getCurrentRules().pipedFallbackHost.trimEnd('/')
+                    val pipedUrl = "$pipedHost/streams/$vId"
                     conn = (URL(pipedUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 5000
                         readTimeout = 5000

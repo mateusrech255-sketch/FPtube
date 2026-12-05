@@ -6,13 +6,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import dagger.hilt.android.AndroidEntryPoint
 import br.com.fpagency.fptube.core.ui.theme.FPtubeTheme
+import br.com.fpagency.fptube.data.SettingsManager
+import br.com.fpagency.fptube.ui.legal.LegalContent
+import br.com.fpagency.fptube.ui.legal.LegalOnboardingScreen
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class ShareActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var settingsManager: SettingsManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,15 +31,39 @@ class ShareActivity : ComponentActivity() {
         val sharedUrl = extractUrlFromIntent(intent)
 
         setContent {
-            FPtubeTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = Color.Transparent
-                ) {
-                    ShareScreen(
-                        sharedUrl = sharedUrl,
-                        onDismiss = { finish() }
-                    )
+            val themeMode by settingsManager.themeMode.collectAsState(initial = "Sistema")
+            val legalAcceptedVersion by settingsManager.legalAcceptedVersion.collectAsState(initial = null)
+            val scope = rememberCoroutineScope()
+
+            FPtubeTheme(themeMode = themeMode) {
+                when (legalAcceptedVersion) {
+                    null -> {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = Color.Transparent
+                        ) {}
+                    }
+                    in Int.MIN_VALUE until LegalContent.CURRENT_LEGAL_VERSION -> {
+                        LegalOnboardingScreen(
+                            onAccept = {
+                                scope.launch {
+                                    settingsManager.updateLegalAcceptedVersion(LegalContent.CURRENT_LEGAL_VERSION)
+                                }
+                            },
+                            onDecline = { finish() }
+                        )
+                    }
+                    else -> {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = Color.Transparent
+                        ) {
+                            ShareScreen(
+                                sharedUrl = sharedUrl,
+                                onDismiss = { finish() }
+                            )
+                        }
+                    }
                 }
             }
         }

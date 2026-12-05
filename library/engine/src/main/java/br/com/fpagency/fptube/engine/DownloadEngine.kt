@@ -9,24 +9,12 @@ import br.com.fpagency.fptube.core.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.net.HttpURLConnection
 import java.nio.ByteBuffer
 import java.util.Collections
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.coroutineContext
 
 data class EngineResult(
     val exitCode: Int,
@@ -36,15 +24,13 @@ data class EngineResult(
 
 @Singleton
 class DownloadEngine @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val segmentedDownloader: SegmentedDownloader,
+    private val engineConfigUpdater: EngineConfigUpdater
 ) {
     private val activeProcesses = Collections.synchronizedSet(mutableSetOf<String>())
 
     companion object {
-        private const val CHUNK_SIZE = 4L * 1024L * 1024L // 4 MB por chunk para evitar throttling do YouTube
-        private const val PARALLEL_CONNECTIONS = 6
-        private const val BUFFER_SIZE = 64 * 1024
-        private const val PROGRESS_THROTTLE_MS = 200L
         internal val CLEN_REGEX = Regex("""[?&]clen=(\d+)""")
         internal val RANGE_PARAM_REGEX = Regex("""([?&])range=[^&]+""")
     }
@@ -66,37 +52,49 @@ class DownloadEngine @Inject constructor(
                 outputDir.mkdirs()
             }
 
+            val rules = engineConfigUpdater.currentConfig
             val ext = options["ext"]?.takeIf { it.isNotBlank() } ?: "mp4"
             val userAgent = options["User-Agent"]?.takeIf { it.isNotBlank() }
-                ?: YoutubeDLUtils.VISIONOS_USER_AGENT
+                ?: rules.visionOsUserAgent
             val audioUrl = options["audio_url"]?.takeIf { it.isNotBlank() }
+            val maxBytesPerSec = options["max_bytes_per_sec"]?.toLongOrNull() ?: 0L
 
-            val baseId = processId ?: "dl_${System.currentTimeMillis()}"
+            val baseId = options["resume_key"]?.takeIf { it.isNotBlank() }
+                ?: processId
+                ?: "dl_${System.currentTimeMillis()}"
             val outputFile = File(outputDir, "media_${baseId}.$ext")
+            val cancelCheck = { processId != null && !activeProcesses.contains(processId) }
 
             if (audioUrl != null) {
                 val tempVideoFile = File(outputDir, "temp_v_${baseId}.part")
                 val tempAudioFile = File(outputDir, "temp_a_${baseId}.part")
+                var shouldCleanupParts = false
 
                 try {
-                    val videoSuccess = downloadStreamToFile(
+                    val videoSuccess = segmentedDownloader.download(
                         streamUrl = url,
                         targetFile = tempVideoFile,
                         userAgent = userAgent,
-                        processId = processId
+                        rules = rules,
+                        maxBytesPerSec = maxBytesPerSec,
+                        isCancelled = cancelCheck
                     ) { progress, eta, speedStr ->
                         onProgress(progress * 0.90f, eta, speedStr)
                     }
                     if (!videoSuccess.first) {
-                        tempVideoFile.delete()
+                        if (!cancelCheck()) {
+                            shouldCleanupParts = true
+                        }
                         return@withContext EngineResult(1, "", videoSuccess.second)
                     }
 
-                    val audioSuccess = downloadStreamToFile(
+                    val audioSuccess = segmentedDownloader.download(
                         streamUrl = audioUrl,
                         targetFile = tempAudioFile,
                         userAgent = userAgent,
-                        processId = processId
+                        rules = rules,
+                        maxBytesPerSec = maxBytesPerSec,
+                        isCancelled = cancelCheck
                     ) { progress, eta, speedStr ->
                         onProgress(90f + (progress * 0.07f), eta, speedStr)
                     }
@@ -105,34 +103,43 @@ class DownloadEngine @Inject constructor(
                         onProgress(98f, 1L, "Mesclando áudio/vídeo...")
                         val muxed = muxVideoAndAudio(tempVideoFile, tempAudioFile, outputFile, ext, processId)
                         if (muxed && outputFile.exists() && outputFile.length() > 0L) {
-                            tempVideoFile.delete()
-                            tempAudioFile.delete()
+                            shouldCleanupParts = true
                         } else {
                             outputFile.delete()
                             tempVideoFile.renameTo(outputFile)
-                            tempAudioFile.delete()
+                            shouldCleanupParts = true
                         }
-                    } else {
+                    } else if (!cancelCheck()) {
                         tempAudioFile.delete()
                         tempVideoFile.renameTo(outputFile)
+                        shouldCleanupParts = true
+                    } else {
+                        return@withContext EngineResult(1, "", audioSuccess.second)
                     }
                 } finally {
-                    if (tempVideoFile.exists()) tempVideoFile.delete()
-                    if (tempAudioFile.exists()) tempAudioFile.delete()
+                    if (shouldCleanupParts) {
+                        tempVideoFile.delete()
+                        File(tempVideoFile.parentFile, "${tempVideoFile.name}.seg").delete()
+                        tempAudioFile.delete()
+                        File(tempAudioFile.parentFile, "${tempAudioFile.name}.seg").delete()
+                    }
                 }
             } else {
                 val targetHeight = options["target_height"]?.toIntOrNull() ?: 0
                 val dlWeight = if (targetHeight > 0) 0.85f else 1.0f
-                val result = downloadStreamToFile(
+                val result = segmentedDownloader.download(
                     streamUrl = url,
                     targetFile = outputFile,
                     userAgent = userAgent,
-                    processId = processId
+                    rules = rules,
+                    maxBytesPerSec = maxBytesPerSec,
+                    isCancelled = cancelCheck
                 ) { progress, eta, speedStr ->
                     onProgress(progress * dlWeight, eta, speedStr)
                 }
                 if (!result.first) {
-                    outputFile.delete()
+                    // Preserva arquivo parcial + .seg se pausado/cancelado pelo worker para eventual retomada;
+                    // DownloadWorker.finally limpa em caso de CANCELLED ou FAILED.
                     return@withContext EngineResult(1, "", result.second)
                 }
             }
@@ -145,7 +152,7 @@ class DownloadEngine @Inject constructor(
                         inputFile = outputFile,
                         outputFile = upscaledTemp,
                         targetShortSide = targetHeight,
-                        shouldCancel = { processId != null && !activeProcesses.contains(processId) }
+                        shouldCancel = cancelCheck
                     ) { upProg ->
                         onProgress(85f + (upProg * 0.14f), 1L, "Processando ${targetHeight}p...")
                     }
@@ -188,256 +195,6 @@ class DownloadEngine @Inject constructor(
             if (processId != null) {
                 activeProcesses.remove(processId)
             }
-        }
-    }
-
-    private suspend fun isCancelledOrInactive(processId: String?): Boolean {
-        if (!coroutineContext.isActive) return true
-        return processId != null && !activeProcesses.contains(processId)
-    }
-
-    private suspend fun downloadStreamToFile(
-        streamUrl: String,
-        targetFile: File,
-        userAgent: String,
-        processId: String?,
-        onProgress: (Float, Long, String) -> Unit
-    ): Pair<Boolean, String> = coroutineScope {
-        val clenMatch = CLEN_REGEX.find(streamUrl)
-        val clenBytes = clenMatch?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-        val isGoogleVideo = streamUrl.contains("googlevideo.com")
-
-        if (isGoogleVideo && clenBytes > 0L) {
-            return@coroutineScope downloadChunkedGoogleVideo(
-                streamUrl = streamUrl,
-                totalBytes = clenBytes,
-                targetFile = targetFile,
-                userAgent = userAgent,
-                processId = processId,
-                onProgress = onProgress
-            )
-        }
-
-        var connection: HttpURLConnection? = null
-        try {
-            val opened = NetworkSecurityUtils.openSafeConnectionWithRedirects(
-                startUrl = streamUrl,
-                connectTimeoutMs = 15000,
-                readTimeoutMs = 30000,
-                headers = mapOf("User-Agent" to userAgent)
-            ) ?: return@coroutineScope Pair(false, "URL bloqueada ou falha ao conectar")
-            connection = opened.second
-
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                return@coroutineScope Pair(false, "HTTP error code: $responseCode")
-            }
-
-            val contentType = connection.contentType?.lowercase() ?: ""
-            if (contentType.contains("text/html")) {
-                return@coroutineScope Pair(false, "Servidor retornou página HTML em vez de mídia ($contentType)")
-            }
-
-            val fileLength = connection.contentLengthLong
-            val startTime = System.currentTimeMillis()
-            var lastProgressEmit = 0L
-            var bytesDownloaded = 0L
-
-            connection.inputStream.use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        if (isCancelledOrInactive(processId)) {
-                            return@coroutineScope Pair(false, "Download cancelled")
-                        }
-                        output.write(buffer, 0, bytesRead)
-                        bytesDownloaded += bytesRead
-
-                        val now = System.currentTimeMillis()
-                        if (now - lastProgressEmit >= PROGRESS_THROTTLE_MS || (fileLength > 0 && bytesDownloaded == fileLength)) {
-                            lastProgressEmit = now
-                            val progress = if (fileLength > 0) {
-                                (bytesDownloaded * 100f) / fileLength
-                            } else {
-                                0f
-                            }
-                            val elapsedSec = (now - startTime) / 1000.0
-                            val speed = if (elapsedSec > 0.05) bytesDownloaded / elapsedSec else 0.0
-                            val speedStr = formatSpeed(speed)
-                            val eta = if (speed > 0 && fileLength > 0) ((fileLength - bytesDownloaded) / speed).toLong() else 0L
-                            onProgress(progress, eta, speedStr)
-                        }
-                    }
-                    output.flush()
-                }
-            }
-
-            if (fileLength > 0 && bytesDownloaded < fileLength) {
-                return@coroutineScope Pair(false, "Download incompleto ($bytesDownloaded de $fileLength bytes)")
-            }
-            Pair(true, "")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Pair(false, e.message ?: "Erro de conexão durante o download")
-        } finally {
-            connection?.disconnect()
-        }
-    }
-
-    private suspend fun downloadChunkedGoogleVideo(
-        streamUrl: String,
-        totalBytes: Long,
-        targetFile: File,
-        userAgent: String,
-        processId: String?,
-        onProgress: (Float, Long, String) -> Unit
-    ): Pair<Boolean, String> = coroutineScope {
-        try {
-            RandomAccessFile(targetFile, "rw").use { raf ->
-                raf.setLength(totalBytes)
-            }
-
-            val totalChunks = ((totalBytes + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt()
-            val nextChunkIndex = AtomicInteger(0)
-            val totalDownloaded = AtomicLong(0L)
-            val lastProgressTime = AtomicLong(0L)
-            val startTime = System.currentTimeMillis()
-            val workerCount = minOf(PARALLEL_CONNECTIONS, totalChunks).coerceAtLeast(1)
-
-            val baseStreamUrl = streamUrl.replace(RANGE_PARAM_REGEX, "")
-
-            val workers = (0 until workerCount).map {
-                async(Dispatchers.IO) {
-                    // Reutiliza um único buffer de 64 KB por worker coroutine para reduzir pressão no GC
-                    val buf = ByteArray(BUFFER_SIZE)
-                    while (true) {
-                        if (isCancelledOrInactive(processId)) {
-                            return@async Pair(false, "Download cancelled")
-                        }
-                        val chunkIdx = nextChunkIndex.getAndIncrement()
-                        if (chunkIdx >= totalChunks) break
-
-                        val rangeStart = chunkIdx.toLong() * CHUNK_SIZE
-                        val rangeEnd = minOf(rangeStart + CHUNK_SIZE - 1, totalBytes - 1)
-                        val expectedChunkLen = rangeEnd - rangeStart + 1
-
-                        var chunkSuccess = false
-                        var lastErr = ""
-
-                        for (attempt in 0..2) {
-                            if (isCancelledOrInactive(processId)) {
-                                return@async Pair(false, "Download cancelled")
-                            }
-                            var writtenInAttempt = 0L
-                            var conn: HttpURLConnection? = null
-                            try {
-                                val sep = if (baseStreamUrl.contains("?")) "&" else "?"
-                                val chunkUrl = "${baseStreamUrl}${sep}range=$rangeStart-$rangeEnd"
-                                val opened = NetworkSecurityUtils.openSafeConnectionWithRedirects(
-                                    startUrl = chunkUrl,
-                                    connectTimeoutMs = 10000,
-                                    readTimeoutMs = 20000,
-                                    headers = mapOf("User-Agent" to userAgent)
-                                )
-                                if (opened == null) {
-                                    lastErr = "Falha de conexão segura no chunk $chunkIdx"
-                                    delay(300L * (attempt + 1))
-                                    continue
-                                }
-                                conn = opened.second
-
-                                val code = conn.responseCode
-                                if (code !in 200..299) {
-                                    lastErr = "HTTP $code no chunk $chunkIdx"
-                                    delay(300L * (attempt + 1))
-                                    continue
-                                }
-
-                                val cType = conn.contentType?.lowercase() ?: ""
-                                if (cType.contains("text/html")) {
-                                    return@async Pair(false, "Recebido HTML em vez de mídia no chunk $chunkIdx")
-                                }
-
-                                val contentLen = conn.contentLengthLong
-                                if (contentLen > expectedChunkLen) {
-                                    return@async Pair(false, "Servidor ignorou parâmetro range ($contentLen > $expectedChunkLen)")
-                                }
-
-                                RandomAccessFile(targetFile, "rw").use { raf ->
-                                    raf.seek(rangeStart)
-                                    conn.inputStream.use { input ->
-                                        var r: Int
-                                        while (input.read(buf).also { r = it } != -1) {
-                                            if (isCancelledOrInactive(processId)) {
-                                                return@async Pair(false, "Download cancelled")
-                                            }
-                                            if (writtenInAttempt + r > expectedChunkLen) {
-                                                return@async Pair(false, "Overflow de chunk detectado no chunk $chunkIdx")
-                                            }
-                                            raf.write(buf, 0, r)
-                                            writtenInAttempt += r
-                                            val downloadedNow = totalDownloaded.addAndGet(r.toLong())
-
-                                            val now = System.currentTimeMillis()
-                                            val prevEmit = lastProgressTime.get()
-                                            if (now - prevEmit >= PROGRESS_THROTTLE_MS && lastProgressTime.compareAndSet(prevEmit, now)) {
-                                                val progress = ((downloadedNow * 100f) / totalBytes).coerceIn(0f, 100f)
-                                                val elapsedSec = (now - startTime) / 1000.0
-                                                val speed = if (elapsedSec > 0.05) downloadedNow / elapsedSec else 0.0
-                                                val speedStr = formatSpeed(speed)
-                                                val eta = if (speed > 0) ((totalBytes - downloadedNow) / speed).toLong().coerceAtLeast(0L) else 0L
-                                                onProgress(progress, eta, speedStr)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (writtenInAttempt == expectedChunkLen) {
-                                    chunkSuccess = true
-                                    break
-                                } else {
-                                    totalDownloaded.addAndGet(-writtenInAttempt)
-                                    lastErr = "Chunk $chunkIdx incompleto ($writtenInAttempt/$expectedChunkLen)"
-                                    delay(300L * (attempt + 1))
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                if (writtenInAttempt > 0) {
-                                    totalDownloaded.addAndGet(-writtenInAttempt)
-                                }
-                                lastErr = e.message ?: "Erro de rede no chunk $chunkIdx"
-                                delay(300L * (attempt + 1))
-                            } finally {
-                                conn?.disconnect()
-                            }
-                        }
-
-                        if (!chunkSuccess) {
-                            return@async Pair(false, lastErr)
-                        }
-                    }
-                    Pair(true, "")
-                }
-            }
-
-            val results = workers.awaitAll()
-            val failure = results.firstOrNull { !it.first }
-            if (failure != null) {
-                return@coroutineScope failure
-            }
-
-            if (targetFile.length() != totalBytes) {
-                return@coroutineScope Pair(false, "Tamanho final divergente (${targetFile.length()} vs $totalBytes)")
-            }
-
-            Pair(true, "")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Pair(false, e.message ?: "Falha no download em chunks")
         }
     }
 
@@ -640,15 +397,6 @@ class DownloadEngine @Inject constructor(
         } finally {
             try { muxer?.release() } catch (_: Exception) {}
             try { extractor?.release() } catch (_: Exception) {}
-        }
-    }
-
-    private fun formatSpeed(bytesPerSec: Double): String {
-        val kb = bytesPerSec / 1024.0
-        return if (kb >= 1024.0) {
-            String.format(Locale.US, "%.1f MB/s", kb / 1024.0)
-        } else {
-            String.format(Locale.US, "%.1f KB/s", kb)
         }
     }
 

@@ -1,6 +1,15 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="file_not_found">Arquivo não encontrado</string>
     <string name="share_via">Compartilhar via</string>
     <string name="error_prefix">Erro: %1$s</string>
-    <string name="eta_remaining" xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">%1$s restantes</string>
+    <string name="eta_remaining" tools:ignore="MissingTranslation">%1$s restantes</string>
+    <string name="notif_channel_progress_name" tools:ignore="MissingTranslation">Progresso de Downloads</string>
+    <string name="notif_channel_completed_name" tools:ignore="MissingTranslation">Downloads Concluídos</string>
+    <string name="notif_default_title" tools:ignore="MissingTranslation">Download do FPtube</string>
+    <string name="notif_preparing" tools:ignore="MissingTranslation">Preparando download…</string>
+    <string name="notif_starting" tools:ignore="MissingTranslation">Iniciando…</string>
+    <string name="notif_downloading_title" tools:ignore="MissingTranslation">Baixando — %1$s</string>
+    <string name="notif_downloading_status" tools:ignore="MissingTranslation">Baixando • %1$s • %2$s</string>
+    <string name="notif_completed_title" tools:ignore="MissingTranslation">Download concluído</string>
+    <string name="notif_failed_title" tools:ignore="MissingTranslation">Falha no download</string>
 </resources>

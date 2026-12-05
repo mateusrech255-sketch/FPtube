@@ -48,9 +48,6 @@ class DiagnosticViewModel @Inject constructor(
     val logsEnabled = settingsManager.logsEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    val logsToSheets = settingsManager.logsToSheets
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
-
     val logFailures = settingsManager.logFailures
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
@@ -125,10 +122,6 @@ class DiagnosticViewModel @Inject constructor(
 
     fun setLogsEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsManager.updateLogsEnabled(enabled) }
-    }
-
-    fun setLogsToSheets(enabled: Boolean) {
-        viewModelScope.launch { settingsManager.updateLogsToSheets(enabled) }
     }
 
     fun setLogFailures(enabled: Boolean) {

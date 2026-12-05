@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import br.com.fpagency.fptube.core.rememberNotificationPermissionGate
 import br.com.fpagency.fptube.ui.search.compose.SearchViewModel
 import br.com.fpagency.fptube.ui.search.compose.SearchUiState
 import br.com.fpagency.fptube.ui.search.compose.DownloadBottomSheetContent
@@ -26,6 +27,7 @@ fun ShareScreen(
     var showSuccessDialog by remember { mutableStateOf(false) }
     val qualityMode by viewModel.qualityMode.collectAsState(initial = "Perguntar sempre")
     val defaultDownloadType by viewModel.defaultDownloadType.collectAsState(initial = "Vídeo")
+    val requestNotificationThen = rememberNotificationPermissionGate(viewModel.settingsManager)
 
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
@@ -64,16 +66,18 @@ fun ShareScreen(
                     else -> return@LaunchedEffect
                 }
 
-                viewModel.download(
-                    url = url,
-                    title = title,
-                    thumb = thumb,
-                    channel = channel,
-                    format = null,
-                    type = type,
-                    playerClient = (state as? SearchUiState.DeepScanReady)?.winningClient
-                )
-                showSuccessDialog = true
+                requestNotificationThen {
+                    viewModel.download(
+                        url = url,
+                        title = title,
+                        thumb = thumb,
+                        channel = channel,
+                        format = null,
+                        type = type,
+                        playerClient = (state as? SearchUiState.DeepScanReady)?.winningClient
+                    )
+                    showSuccessDialog = true
+                }
             }
         } else if (uiState is SearchUiState.Error) {
             showSheet = true
@@ -142,26 +146,31 @@ fun ShareScreen(
                         val state = uiState
                         showSheet = false
                         if (state is SearchUiState.FastMetadataReady) {
-                            viewModel.download(
-                                url = state.fastInfo.url,
-                                title = state.fastInfo.title,
-                                thumb = state.fastInfo.thumbnail,
-                                channel = state.fastInfo.author,
-                                format = format,
-                                type = type
-                            )
+                            requestNotificationThen {
+                                viewModel.download(
+                                    url = state.fastInfo.url,
+                                    title = state.fastInfo.title,
+                                    thumb = state.fastInfo.thumbnail,
+                                    channel = state.fastInfo.author,
+                                    format = format,
+                                    type = type
+                                )
+                                showSuccessDialog = true
+                            }
                         } else if (state is SearchUiState.DeepScanReady) {
-                            viewModel.download(
-                                url = state.fastInfo.url,
-                                title = state.fullInfo.title ?: state.fastInfo.title,
-                                thumb = state.fullInfo.thumbnail ?: state.fastInfo.thumbnail,
-                                channel = state.fullInfo.uploader ?: state.fastInfo.author,
-                                format = format,
-                                type = type,
-                                playerClient = state.winningClient
-                            )
+                            requestNotificationThen {
+                                viewModel.download(
+                                    url = state.fastInfo.url,
+                                    title = state.fullInfo.title ?: state.fastInfo.title,
+                                    thumb = state.fullInfo.thumbnail ?: state.fastInfo.thumbnail,
+                                    channel = state.fullInfo.uploader ?: state.fastInfo.author,
+                                    format = format,
+                                    type = type,
+                                    playerClient = state.winningClient
+                                )
+                                showSuccessDialog = true
+                            }
                         }
-                        showSuccessDialog = true
                     }
                 )
             }

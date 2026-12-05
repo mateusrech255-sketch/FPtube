@@ -49,7 +49,7 @@ class NativeEngine @Inject constructor() {
                 put("context", JSONObject().apply {
                     put("client", JSONObject().apply {
                         put("clientName", "ANDROID")
-                        put("clientVersion", "17.31.35")
+                        put("clientVersion", YoutubeDLConfig.getCurrentRules().innerTubeAndroidVersion)
                         put("platform", "MOBILE")
                         put("hl", "pt-BR")
                         put("gl", "BR")

@@ -63,8 +63,9 @@ object TikTokExtractor {
         }
 
         try {
-            // 1. Extração primária via API TikWM (fornece links diretos HD sem marca d'água, SD e MP3)
-            val tikwmResult = extractViaTikWm(url)
+            val allowWatermarkRemoval = EnginePolicyHolder.current.allowWatermarkRemoval
+            // 1. Extração primária via API TikWM (em flavor `play`, sem remoção de marca d'água)
+            val tikwmResult = extractViaTikWm(url, allowWatermarkRemoval = allowWatermarkRemoval)
             if (tikwmResult != null) {
                 putCached(url, tikwmResult)
                 return@withContext EngineOperationResult.Success(tikwmResult)
@@ -130,7 +131,10 @@ object TikTokExtractor {
         forceRefresh: Boolean = false
     ): String? = resolveStream(url, preferredFormatId, forceRefresh = forceRefresh)?.mediaUrl
 
-    private fun extractViaTikWm(originalUrl: String): TikTokExtractionResult? {
+    private fun extractViaTikWm(
+        originalUrl: String,
+        allowWatermarkRemoval: Boolean = EnginePolicyHolder.current.allowWatermarkRemoval
+    ): TikTokExtractionResult? {
         if (!NetworkSecurityUtils.isSafeExternalUrl(originalUrl)) return null
         var conn: HttpURLConnection? = null
         return try {
@@ -148,7 +152,7 @@ object TikTokExtractor {
             if (conn.responseCode != 200) return null
 
             val body = conn.inputStream.use { NetworkSecurityUtils.readBoundedText(it) }
-            parseTikWmJson(originalUrl, body)
+            parseTikWmJson(originalUrl, body, allowWatermarkRemoval = allowWatermarkRemoval)
         } catch (e: Exception) {
             AppLogger.w("TikWM fallback warning: ${e.message}", "TikTokExtractor")
             null
@@ -157,7 +161,11 @@ object TikTokExtractor {
         }
     }
 
-    internal fun parseTikWmJson(originalUrl: String, body: String): TikTokExtractionResult? {
+    internal fun parseTikWmJson(
+        originalUrl: String,
+        body: String,
+        allowWatermarkRemoval: Boolean = true
+    ): TikTokExtractionResult? {
         if (body.isBlank()) return null
         return try {
             val json = JSONObject(body)
@@ -175,10 +183,10 @@ object TikTokExtractor {
             val authorObj = data.optJSONObject("author")
             val author = authorObj?.optCleanString("nickname", authorObj.optCleanString("unique_id", "")) ?: ""
 
-            val hdPlay = data.optCleanString("hdplay")
-            val play = data.optCleanString("play")
-            val wmPlay = data.optCleanString("wmplay")
-            val music = data.optCleanString("music")
+            val hdPlay = if (allowWatermarkRemoval) NetworkSecurityUtils.upgradeToHttps(data.optCleanString("hdplay")) else ""
+            val play = if (allowWatermarkRemoval) NetworkSecurityUtils.upgradeToHttps(data.optCleanString("play")) else ""
+            val wmPlay = NetworkSecurityUtils.upgradeToHttps(data.optCleanString("wmplay"))
+            val music = NetworkSecurityUtils.upgradeToHttps(data.optCleanString("music"))
 
             val hdSize = data.optSafeLong("hd_size", 0L, minValue = 0L)
             val sdSize = data.optSafeLong("size", 0L, minValue = 0L)
@@ -186,12 +194,16 @@ object TikTokExtractor {
 
             val formats = mutableListOf<VideoFormat>()
 
-            val primaryVideoUrl = hdPlay.ifBlank { play.ifBlank { wmPlay } }
+            val primaryVideoUrl = if (allowWatermarkRemoval) {
+                hdPlay.ifBlank { play.ifBlank { wmPlay } }
+            } else {
+                wmPlay
+            }
             if (primaryVideoUrl.isBlank() || (!primaryVideoUrl.startsWith("http://") && !primaryVideoUrl.startsWith("https://"))) {
                 return null
             }
 
-            if (hdPlay.isNotBlank() && hdPlay.startsWith("http")) {
+            if (allowWatermarkRemoval && hdPlay.isNotBlank() && hdPlay.startsWith("http")) {
                 formats.add(
                     VideoFormat(
                         formatId = "tiktok_hd_nowm",
@@ -210,7 +222,7 @@ object TikTokExtractor {
                 )
             }
 
-            if (play.isNotBlank() && play.startsWith("http")) {
+            if (allowWatermarkRemoval && play.isNotBlank() && play.startsWith("http")) {
                 formats.add(
                     VideoFormat(
                         formatId = "tiktok_sd_nowm",
@@ -229,7 +241,7 @@ object TikTokExtractor {
                 )
             }
 
-            if (wmPlay.isNotBlank() && wmPlay.startsWith("http") && wmPlay != play) {
+            if (wmPlay.isNotBlank() && wmPlay.startsWith("http") && (wmPlay != play || !allowWatermarkRemoval)) {
                 formats.add(
                     VideoFormat(
                         formatId = "tiktok_wm",
@@ -420,13 +432,14 @@ object TikTokExtractor {
 
     private fun parseItemStruct(originalUrl: String, itemStruct: JSONObject): TikTokExtractionResult? {
         val videoObj = itemStruct.optJSONObject("video") ?: return null
-        val playAddr = videoObj.optCleanString("playAddr", videoObj.optCleanString("downloadAddr", ""))
+        val rawPlayAddr = videoObj.optCleanString("playAddr", videoObj.optCleanString("downloadAddr", ""))
             .ifBlank {
                 videoObj.optJSONObject("playAddr")?.optJSONArray("UrlList")?.optString(0)?.takeIf { it != "null" } ?: ""
             }
-        if (playAddr.isBlank() || (!playAddr.startsWith("http://") && !playAddr.startsWith("https://"))) {
+        if (rawPlayAddr.isBlank() || (!rawPlayAddr.startsWith("http://") && !rawPlayAddr.startsWith("https://"))) {
             return null
         }
+        val playAddr = NetworkSecurityUtils.upgradeToHttps(rawPlayAddr)
 
         val videoId = itemStruct.optCleanString("id", "tiktok_${System.currentTimeMillis()}")
         val title = itemStruct.optCleanString("desc", "Vídeo do TikTok").ifBlank { "Vídeo do TikTok" }

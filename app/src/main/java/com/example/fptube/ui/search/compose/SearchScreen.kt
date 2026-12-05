@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import br.com.fpagency.fptube.core.rememberNotificationPermissionGate
 import br.com.fpagency.fptube.core.ui.R
 import br.com.fpagency.fptube.core.ui.components.*
 import br.com.fpagency.fptube.engine.YoutubeDLUtils as EngineUtils
@@ -57,6 +58,8 @@ fun SearchScreen(
     val qualityMode by viewModel.qualityMode.collectAsState(initial = "Perguntar sempre")
     val defaultDownloadType by viewModel.defaultDownloadType.collectAsState(initial = "Vídeo")
     val context = LocalContext.current
+    val downloadAddedMsg = stringResource(R.string.download_added)
+    val requestNotificationThen = rememberNotificationPermissionGate(viewModel.settingsManager)
 
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null && sharedUrl != urlText) {
@@ -100,17 +103,19 @@ fun SearchScreen(
                     filterFormats(state.consolidatedFormats, type).firstOrNull()
                 } else null
 
-                viewModel.download(
-                    url = url,
-                    title = title,
-                    thumb = thumb,
-                    channel = channel,
-                    format = format,
-                    type = type,
-                    playerClient = (state as? SearchUiState.DeepScanReady)?.winningClient
-                )
-                urlText = ""
-                Toast.makeText(context, context.getString(R.string.download_added), Toast.LENGTH_SHORT).show()
+                requestNotificationThen {
+                    viewModel.download(
+                        url = url,
+                        title = title,
+                        thumb = thumb,
+                        channel = channel,
+                        format = format,
+                        type = type,
+                        playerClient = (state as? SearchUiState.DeepScanReady)?.winningClient
+                    )
+                    urlText = ""
+                    Toast.makeText(context, downloadAddedMsg, Toast.LENGTH_SHORT).show()
+                }
             }
         } else if (uiState is SearchUiState.Error || uiState is SearchUiState.Idle) {
             showSheet = false
@@ -256,24 +261,28 @@ fun SearchScreen(
                     showSheet = false
                     urlText = ""
                     if (state is SearchUiState.FastMetadataReady) {
-                        viewModel.download(
-                            url = state.fastInfo.url,
-                            title = state.fastInfo.title,
-                            thumb = state.fastInfo.thumbnail,
-                            channel = state.fastInfo.author,
-                            format = format,
-                            type = type
-                        )
+                        requestNotificationThen {
+                            viewModel.download(
+                                url = state.fastInfo.url,
+                                title = state.fastInfo.title,
+                                thumb = state.fastInfo.thumbnail,
+                                channel = state.fastInfo.author,
+                                format = format,
+                                type = type
+                            )
+                        }
                     } else if (state is SearchUiState.DeepScanReady) {
-                        viewModel.download(
-                            url = state.fastInfo.url,
-                            title = state.fullInfo.title ?: state.fastInfo.title,
-                            thumb = state.fullInfo.thumbnail ?: state.fastInfo.thumbnail,
-                            channel = state.fullInfo.uploader ?: state.fastInfo.author,
-                            format = format,
-                            type = type,
-                            playerClient = state.winningClient
-                        )
+                        requestNotificationThen {
+                            viewModel.download(
+                                url = state.fastInfo.url,
+                                title = state.fullInfo.title ?: state.fastInfo.title,
+                                thumb = state.fullInfo.thumbnail ?: state.fastInfo.thumbnail,
+                                channel = state.fullInfo.uploader ?: state.fastInfo.author,
+                                format = format,
+                                type = type,
+                                playerClient = state.winningClient
+                            )
+                        }
                     }
                 }
             )

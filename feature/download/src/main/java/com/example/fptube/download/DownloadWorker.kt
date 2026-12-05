@@ -18,7 +18,6 @@ import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import br.com.fpagency.fptube.core.AppLogger
-import br.com.fpagency.fptube.core.FormatUtils
 import br.com.fpagency.fptube.data.DownloadDao
 import br.com.fpagency.fptube.data.DownloadStatus
 import br.com.fpagency.fptube.data.SettingsManager
@@ -26,6 +25,7 @@ import br.com.fpagency.fptube.engine.DownloadEngine
 import br.com.fpagency.fptube.engine.EngineManager
 import br.com.fpagency.fptube.engine.InstagramExtractor
 import br.com.fpagency.fptube.engine.KwaiExtractor
+import br.com.fpagency.fptube.engine.SegmentedDownloader
 import br.com.fpagency.fptube.engine.SnackVideoExtractor
 import br.com.fpagency.fptube.engine.TikTokExtractor
 import br.com.fpagency.fptube.engine.YoutubeDLConfig
@@ -60,8 +60,9 @@ class DownloadWorker @AssistedInject constructor(
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val downloadId = inputData.getLong("DOWNLOAD_ID", -1L)
         val download = downloadDao.getDownloadById(downloadId)
-        val title = download?.title ?: "Download do FPtube"
-        return createForegroundInfo(downloadId, title, "Preparando download...", download?.platform)
+        val title = download?.title ?: context.getString(br.com.fpagency.fptube.core.R.string.notif_default_title)
+        val preparing = context.getString(br.com.fpagency.fptube.core.R.string.notif_preparing)
+        return createForegroundInfo(downloadId, title, preparing, download?.platform)
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -83,7 +84,8 @@ class DownloadWorker @AssistedInject constructor(
             }
 
             if (showProgressNotif) {
-                val fgInfo = createForegroundInfo(download.id, download.title, "Iniciando...", download.platform)
+                val startingText = context.getString(br.com.fpagency.fptube.core.R.string.notif_starting)
+                val fgInfo = createForegroundInfo(download.id, download.title, startingText, download.platform)
                 try {
                     setForeground(fgInfo)
                 } catch (e: Exception) {
@@ -108,7 +110,6 @@ class DownloadWorker @AssistedInject constructor(
             }
 
             val speedLimit = settingsManager.speedLimit.first()
-            val useOAuth2 = settingsManager.useOAuth2.first()
             
             val downloadFormat = if (download.formatId != null) {
                 if (download.platform == "YOUTUBE") {
@@ -125,25 +126,13 @@ class DownloadWorker @AssistedInject constructor(
             }
 
             val options = YoutubeDLConfig.getBaseOptions(download.platform).toMutableMap()
-            options["--merge-output-format"] = "mp4"
-
             val extraArgs = YoutubeDLConfig.getExtraArgs().toMutableList()
+            val resumeKey = "dl_${downloadId}"
+            options["resume_key"] = resumeKey
 
-            if (useOAuth2) {
-                options["--username"] = "oauth2"
-            }
-
-            if (engineManager.isFeatureAvailable("aria2c")) {
-                val aria2Path = engineManager.getFeaturePath("aria2c")
-                if (aria2Path != null) {
-                    AppLogger.i("Aceleração de download ATIVADA via Aria2", "DownloadWorker")
-                    options["--downloader"] = "http:$aria2Path"
-                    options["--downloader-args"] = "aria2c:-x 16 -s 16 -j 16 -k 1M"
-                }
-            }
-
-            if (speedLimit != "Ilimitado") {
-                options["-r"] = FormatUtils.convertSpeedLimit(speedLimit)
+            val maxBytesPerSec = SegmentedDownloader.parseSpeedLimitBytesPerSec(speedLimit)
+            if (maxBytesPerSec > 0L) {
+                options["max_bytes_per_sec"] = maxBytesPerSec.toString()
             }
             
             val processId = "dl_${downloadId}_${System.currentTimeMillis()}"
@@ -180,14 +169,18 @@ class DownloadWorker @AssistedInject constructor(
                         AppLogger.i("[INSTAGRAM] URL de mídia fresca obtida para o download (refresh=$forceRefresh)", "DownloadWorker")
                         targetUrl = freshMediaUrl
                         targetFormat = "best"
-                        if (isAudioRequest || download.formatId == "instagram_audio") {
+                        val isImage = download.formatId?.contains("image") == true || freshMediaUrl.contains(".jpg") || freshMediaUrl.contains(".jpeg") || freshMediaUrl.contains(".png") || freshMediaUrl.contains(".webp")
+                        if (isImage) {
+                            options["ext"] = "jpg"
+                        } else if (isAudioRequest || download.formatId == "instagram_audio") {
                             options["ext"] = "m4a"
                             options["extract_audio"] = "true"
-                        }
-                        if (download.resolution?.contains("1080") == true || download.formatId == "instagram_1080p") {
-                            options["target_height"] = "1080"
-                        } else if (download.resolution?.contains("720") == true || download.formatId == "instagram_720p") {
-                            options["target_height"] = "720"
+                        } else {
+                            if (download.resolution?.contains("1080") == true || download.formatId == "instagram_1080p") {
+                                options["target_height"] = "1080"
+                            } else if (download.resolution?.contains("720") == true || download.formatId == "instagram_720p") {
+                                options["target_height"] = "720"
+                            }
                         }
                     }
                 }
@@ -278,7 +271,12 @@ class DownloadWorker @AssistedInject constructor(
                                     )
                                 )
                                 if (showProgressNotif) {
-                                    val fgInfo = createForegroundInfo(current.id, current.title, "Baixando • $cleanSpeed • $formattedEta", current.platform, progress.toInt())
+                                    val statusText = context.getString(
+                                        br.com.fpagency.fptube.core.R.string.notif_downloading_status,
+                                        cleanSpeed,
+                                        formattedEta
+                                    )
+                                    val fgInfo = createForegroundInfo(current.id, current.title, statusText, current.platform, progress.toInt())
                                     try {
                                         setForeground(fgInfo)
                                     } catch (_: Exception) {
@@ -307,7 +305,7 @@ class DownloadWorker @AssistedInject constructor(
             activeProgressJob?.join()
 
             if (result.exitCode == 0) {
-                val downloadedFile = findActualDownloadedFile(tempDir, processId)
+                val downloadedFile = findActualDownloadedFile(tempDir, resumeKey)
                 if (downloadedFile != null) {
                     if (!validateFileIntegrity(downloadedFile, download.downloadType)) {
                         throw Exception("Falha de integridade do arquivo. Arquivo incompleto ou corrompido.")
@@ -329,9 +327,7 @@ class DownloadWorker @AssistedInject constructor(
                     }
                     
                     // Limpeza total do diretório temporário após sucesso para remover fragmentos/logs
-                    try {
-                        tempDir.listFiles { _, name -> name.contains(processId) }?.forEach { it.delete() }
-                    } catch (e: Exception) { /* ignore */ }
+                    cleanupTempFilesForKey(tempDir, resumeKey)
                     
                     return@withContext Result.success()
                 } else {
@@ -359,27 +355,36 @@ class DownloadWorker @AssistedInject constructor(
                 
                 val current = downloadDao.getDownloadById(downloadId)
                 if (current?.status == DownloadStatus.CANCELLED || current?.status == DownloadStatus.FAILED) {
-                    if (pid != null) {
-                        try {
-                            val tempDir = File(context.noBackupFilesDir, "downloads")
-                            tempDir.listFiles { _, name -> name.contains(pid) }?.forEach { file ->
-                                file.delete()
-                            }
-                        } catch (e: Exception) { /* silent */ }
-                    }
+                    try {
+                        val tempDir = File(context.noBackupFilesDir, "downloads")
+                        cleanupTempFilesForKey(tempDir, "dl_${downloadId}")
+                    } catch (_: Exception) { /* silent */ }
                 }
                 currentProcessId = null
             }
         }
     }
 
-    private fun findActualDownloadedFile(dir: File, processId: String): File? {
+    private fun cleanupTempFilesForKey(dir: File, resumeKey: String) {
+        runCatching {
+            dir.listFiles { _, name ->
+                name.startsWith("media_${resumeKey}.") ||
+                    name.startsWith("temp_v_${resumeKey}.") ||
+                    name.startsWith("temp_a_${resumeKey}.") ||
+                    name.startsWith("temp_up_${resumeKey}.") ||
+                    name.startsWith("temp_audio_${resumeKey}.")
+            }?.forEach { it.delete() }
+        }
+    }
+
+    private fun findActualDownloadedFile(dir: File, resumeKey: String): File? {
         return dir.listFiles()
             ?.asSequence()
-            ?.filter { 
-                it.name.contains(processId) &&
-                !it.name.endsWith(".part") && 
-                !it.name.endsWith(".temp") && 
+            ?.filter {
+                it.name.startsWith("media_${resumeKey}.") &&
+                !it.name.endsWith(".part") &&
+                !it.name.endsWith(".seg") &&
+                !it.name.endsWith(".temp") &&
                 !it.name.endsWith(".ytdl") &&
                 !it.name.endsWith(".aria2")
             }
@@ -453,14 +458,14 @@ class DownloadWorker @AssistedInject constructor(
         
         val progressChannel = NotificationChannel(
             channelProgressId,
-            "Progresso de Downloads",
+            context.getString(br.com.fpagency.fptube.core.R.string.notif_channel_progress_name),
             NotificationManager.IMPORTANCE_LOW
         )
         manager.createNotificationChannel(progressChannel)
 
         val completedChannel = NotificationChannel(
             channelCompletedId,
-            "Downloads Concluídos",
+            context.getString(br.com.fpagency.fptube.core.R.string.notif_channel_completed_name),
             NotificationManager.IMPORTANCE_DEFAULT
         )
         manager.createNotificationChannel(completedChannel)
@@ -490,7 +495,7 @@ class DownloadWorker @AssistedInject constructor(
         progress: Int = -1
     ): Notification {
         val notificationTitle = if (!platform.isNullOrEmpty()) {
-            "Baixando — $platform"
+            context.getString(br.com.fpagency.fptube.core.R.string.notif_downloading_title, platform)
         } else {
             title
         }
@@ -544,7 +549,7 @@ class DownloadWorker @AssistedInject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, channelCompletedId)
-            .setContentTitle("Download concluído")
+            .setContentTitle(context.getString(br.com.fpagency.fptube.core.R.string.notif_completed_title))
             .setContentText(title)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setAutoCancel(true)
@@ -569,7 +574,7 @@ class DownloadWorker @AssistedInject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, channelCompletedId)
-            .setContentTitle("Falha no download")
+            .setContentTitle(context.getString(br.com.fpagency.fptube.core.R.string.notif_failed_title))
             .setContentText(title)
             .setSubText(errorMsg)
             .setSmallIcon(android.R.drawable.stat_notify_error)

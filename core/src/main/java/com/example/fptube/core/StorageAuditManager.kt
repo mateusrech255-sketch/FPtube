@@ -99,6 +99,13 @@ object StorageAuditManager {
             }
         }
 
+        // 4. Remover pasta legada de plugins/binários externos de versões anteriores
+        val legacyPluginsDir = File(context.noBackupFilesDir, "plugins")
+        if (legacyPluginsDir.exists()) {
+            bytesFreed += deleteDirectoryContent(legacyPluginsDir, minAgeMs = 0L)
+            legacyPluginsDir.delete()
+        }
+
         return bytesFreed
     }
 

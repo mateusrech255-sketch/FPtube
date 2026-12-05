@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import br.com.fpagency.fptube.BuildConfig
 import br.com.fpagency.fptube.core.ui.R
 import br.com.fpagency.fptube.core.ui.components.*
 
@@ -24,7 +25,6 @@ import br.com.fpagency.fptube.core.ui.components.*
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     onAboutClick: () -> Unit,
-    onComponentCenterClick: () -> Unit,
     onDiagnosticClick: () -> Unit
 ) {
     val simultaneousDownloads by viewModel.simultaneousDownloads.collectAsState()
@@ -192,11 +192,6 @@ fun SettingsScreen(
         FPTubeSectionHeader(stringResource(R.string.support_header))
 
         FPTubeSettingItem(
-            title = stringResource(R.string.component_center),
-            icon = Icons.Outlined.Build,
-            onClick = onComponentCenterClick
-        )
-        FPTubeSettingItem(
             title = stringResource(R.string.diagnostic_panel),
             icon = Icons.Outlined.Assessment,
             onClick = onDiagnosticClick
@@ -306,28 +301,34 @@ fun SettingsScreen(
         }
 
         if (showPlatformsDialog) {
-            val platforms = listOf(
-                "YouTube (Vídeos, Shorts, Live)",
-                "TikTok",
-                "Instagram (Reels, Posts, Stories)",
-                "Facebook (Watch, Reels, Vídeos)",
-                "Twitter / X",
-                "Snapchat (Spotlight)",
-                "Pinterest",
-                "SoundCloud",
-                "Dailymotion",
-                "Vimeo",
-                "Reddit",
-                "Twitch (VODs, Clips)",
-                "Bluesky",
-                "VK (Vkontakte)",
-                "OK.ru (Odnoklassniki)",
-                "Telegram (Links públicos)",
-                "Kwai (Suporte Experimental)",
-                "Threads (Suporte Experimental)",
-                "SnackVideo (Suporte Experimental)",
-                "E centenas de outros via Extractor Genérico"
-            )
+            val platforms = buildList {
+                if (BuildConfig.ALLOW_YOUTUBE) {
+                    add("YouTube (Vídeos, Shorts, Live)")
+                }
+                addAll(
+                    listOf(
+                        "TikTok",
+                        "Instagram (Reels, Posts, Stories)",
+                        "Facebook (Watch, Reels, Vídeos)",
+                        "Twitter / X",
+                        "Snapchat (Spotlight)",
+                        "Pinterest",
+                        "SoundCloud",
+                        "Dailymotion",
+                        "Vimeo",
+                        "Reddit",
+                        "Twitch (VODs, Clips)",
+                        "Bluesky",
+                        "VK (Vkontakte)",
+                        "OK.ru (Odnoklassniki)",
+                        "Telegram (Links públicos)",
+                        "Kwai (Suporte Experimental)",
+                        "Threads (Suporte Experimental)",
+                        "SnackVideo (Suporte Experimental)",
+                        "E centenas de outros via extração HTTPS"
+                    )
+                )
+            }
             AlertDialog(
                 onDismissRequest = { showPlatformsDialog = false },
                 containerColor = MaterialTheme.colorScheme.surface,

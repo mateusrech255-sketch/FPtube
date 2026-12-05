@@ -22,10 +22,10 @@
     <string name="author_label">Author: Senior Android Engineer</string>
     <string name="license_label">License: MIT</string>
     <string name="libraries_label">Libraries used:</string>
-    <string name="libraries_list">• yt-dlp Android\n• FFmpeg\n• Material Components\n• Room\n• DataStore\n• Navigation</string>
+    <string name="libraries_list">• Kotlin Coroutines &amp; Flow\n• Jetpack Compose &amp; Material 3\n• Media3 (ExoPlayer)\n• WorkManager &amp; Hilt\n• Room &amp; DataStore\n• Navigation</string>
     <string name="view_licenses">View Licenses</string>
     <string name="download_added">Download added to queue</string>
-    <string name="invalid_url">Please enter a valid YouTube link</string>
+    <string name="invalid_url">Please enter a valid link</string>
     <string name="shared_download_started">Shared download started</string>
     <string name="video_format">Video</string>
     <string name="audio_format">Audio</string>
@@ -209,7 +209,7 @@
     <string name="supported_platforms">Supported Platforms</string>
     <string name="supported_platforms_desc">View list of compatible sites</string>
     <string name="compatible_platforms_title">Compatible Platforms</string>
-    <string name="compatible_platforms_desc">FPtube is compatible with the following sites through the integrated yt-dlp engine:</string>
+    <string name="compatible_platforms_desc">FPtube is compatible with the following sites through its pure-Kotlin native engine:</string>
     <string name="drm_warning">Note: Sites with DRM (Netflix, Disney+, etc.) or private content requiring login are not supported for your security.</string>
     <string name="support_header">SUPPORT</string>
     <string name="app_subtitle">Video &amp; Media Downloader</string>
@@ -235,4 +235,18 @@
     <string name="untitled">Untitled</string>
     <string name="unknown">Unknown</string>
     <string name="eta_remaining">%1$s remaining</string>
+    <string name="notif_permission_title">Download notifications</string>
+    <string name="notif_permission_rationale">Allow notifications to track progress and know when downloads complete. If you decline, your downloads will still work normally.</string>
+    <string name="notif_permission_allow">Allow</string>
+    <string name="notif_permission_not_now">Not now</string>
+    <string name="legal_onboarding_title">Welcome to FPtube</string>
+    <string name="legal_onboarding_subtitle">Transparency, privacy and responsible use</string>
+    <string name="legal_onboarding_highlights_title">How your data is handled</string>
+    <string name="legal_onboarding_highlights_body">• Downloads are saved directly to Android media collections / Downloads without invasive file permissions.\n• History and technical logs remain strictly on your device with no cloud telemetry.\n• No account is required and no remote executable code is downloaded.</string>
+    <string name="legal_onboarding_docs_header">LEGAL DOCUMENTS</string>
+    <string name="legal_onboarding_read">Read</string>
+    <string name="legal_onboarding_checkbox">I have read and accept the Terms of Service, Privacy Policy, and Legal Notice, and acknowledge full responsibility for copyright compliance and source platform terms.</string>
+    <string name="legal_onboarding_accept">Agree &amp; Continue</string>
+    <string name="legal_onboarding_decline">Exit</string>
+    <string name="error_youtube_disabled_play">This store edition (Google Play) does not support downloading YouTube links.</string>
 </resources>

@@ -19,7 +19,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven(url = "https://jitpack.io")
     }
 }
 
@@ -30,5 +29,4 @@ include(":core:ui")
 include(":data")
 include(":library:engine")
 include(":feature:download")
-include(":feature:components")
 include(":feature:diagnostic")

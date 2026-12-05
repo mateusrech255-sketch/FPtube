@@ -16,8 +16,8 @@ android {
         applicationId = "br.com.fpagency.fptube"
         minSdk = 30
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.0.0.2.1"
+        versionCode = 6
+        versionName = "1.0.1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,6 +33,25 @@ android {
 
     androidResources {
         // Permitir que todos os idiomas de recursos incluídos nos módulos sejam mantidos no APK final
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ALLOW_YOUTUBE", "false")
+            buildConfigField("boolean", "ALLOW_WATERMARK_REMOVAL", "false")
+        }
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ALLOW_YOUTUBE", "true")
+            buildConfigField("boolean", "ALLOW_WATERMARK_REMOVAL", "true")
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = true
     }
 
     signingConfigs {
@@ -52,7 +71,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -88,7 +107,6 @@ dependencies {
     implementation(project(":data"))
     implementation(project(":library:engine"))
     implementation(project(":feature:download"))
-    implementation(project(":feature:components"))
     implementation(project(":feature:diagnostic"))
 
     implementation(libs.androidx.core.ktx)
