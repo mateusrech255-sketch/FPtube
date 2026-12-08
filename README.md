@@ -24,7 +24,7 @@
 1. Acesse a página oficial de lançamentos:
    **[Baixar a última versão do FPtube (GitHub Releases)](https://github.com/mateusrech255-sketch/FPtube/releases/latest)**
 2. Na seção **Assets** da versão mais recente, baixe o arquivo `.apk`:
-   - **`app-foss-release.apk`** — Edição completa recomendada para instalação direta no Android (inclui todas as plataformas suportadas).
+   - **`fptube-vX.Y.Z.apk`** (ex.: `fptube-v1.0.0.apk`) — Edição completa (FOSS) recomendada para instalação direta no Android (inclui todas as plataformas suportadas).
    - **`app-play-release.apk`** — Edição compatível com as políticas da Google Play / Galaxy Store (sem suporte a links do YouTube e sem remoção de marca d'água).
    - Caso haja builds separados por arquitetura, celulares modernos utilizam **`arm64-v8a`**; na dúvida, baixe a versão **`universal`**.
 

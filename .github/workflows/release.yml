@@ -127,19 +127,38 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:assembleFossRelease :app:assemblePlayRelease --no-daemon --stacktrace
 
-      - name: Verify generated APKs
+      - name: Verify and prepare generated APKs
+        id: apks
         run: |
           FOSS_APK="app/build/outputs/apk/foss/release/app-foss-release.apk"
           PLAY_APK="app/build/outputs/apk/play/release/app-play-release.apk"
           test -f "$FOSS_APK" || { echo "::error::APK não encontrado: $FOSS_APK"; exit 1; }
           test -f "$PLAY_APK" || { echo "::error::APK não encontrado: $PLAY_APK"; exit 1; }
-          ls -lh "$FOSS_APK" "$PLAY_APK"
+
+          VERSION_NAME=$(grep -oE 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::Não foi possível ler versionName em app/build.gradle.kts."
+            exit 1
+          fi
+
+          FOSS_RELEASE_NAME="fptube-v${VERSION_NAME}.apk"
+          FOSS_RELEASE_PATH="app/build/outputs/apk/foss/release/${FOSS_RELEASE_NAME}"
+          cp "$FOSS_APK" "$FOSS_RELEASE_PATH"
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "foss_name=${FOSS_RELEASE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "foss_path=${FOSS_RELEASE_PATH}" >> "$GITHUB_OUTPUT"
+          echo "play_path=${PLAY_APK}" >> "$GITHUB_OUTPUT"
+          ls -lh "$FOSS_RELEASE_PATH" "$PLAY_APK"
 
       - name: Sync tag and upload APKs to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.release_tag.outputs.tag }}
           SYNC_TAG: ${{ steps.release_tag.outputs.sync_tag }}
+          FOSS_NAME: ${{ steps.apks.outputs.foss_name }}
+          FOSS_PATH: ${{ steps.apks.outputs.foss_path }}
+          PLAY_PATH: ${{ steps.apks.outputs.play_path }}
         run: |
           if [ "$SYNC_TAG" = "true" ]; then
             git config user.name "github-actions[bot]"
@@ -153,9 +172,16 @@ jobs:
           fi
 
           gh release upload "$TAG" \
-            app/build/outputs/apk/foss/release/app-foss-release.apk \
-            app/build/outputs/apk/play/release/app-play-release.apk \
+            "$FOSS_PATH" \
+            "$PLAY_PATH" \
             --clobber
+
+          # Remove assets FOSS antigos após o upload bem-sucedido (mantém app-play-release.apk)
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+            if [ "$asset" = "app-foss-release.apk" ] || { case "$asset" in fptube-v*.apk) true ;; *) false ;; esac && [ "$asset" != "$FOSS_NAME" ]; }; then
+              gh release delete-asset "$TAG" "$asset" --yes || true
+            fi
+          done
 
       - name: Clean up signing files
         if: always()
