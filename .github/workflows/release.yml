@@ -1,17 +1,33 @@
 name: Build and Upload Release APKs
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'LICENSE'
+      - '*.txt'
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag da Release existente onde os APKs serão anexados (ex.: 1.0.1.4.0-FPtube)'
+        description: 'Tag da Release onde os APKs serão anexados (padrão: FPtube-APK)'
         required: true
+        default: 'FPtube-APK'
         type: string
+      use_main:
+        description: 'Compilar a partir da branch main e atualizar a tag?'
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-release-apks
+  cancel-in-progress: true
 
 jobs:
   build-release:
@@ -19,18 +35,42 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Determine target release tag
+      - name: Determine target release tag and checkout ref
         id: release_tag
         env:
+          EVENT_NAME: ${{ github.event_name }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_USE_MAIN: ${{ inputs.use_main }}
+          GITHUB_SHA_VAL: ${{ github.sha }}
         run: |
-          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="FPtube-APK"
+            CHECKOUT_REF="$GITHUB_SHA_VAL"
+            SYNC_TAG="true"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG:-FPtube-APK}"
+            if [ "$INPUT_USE_MAIN" = "true" ]; then
+              CHECKOUT_REF="main"
+              SYNC_TAG="true"
+            else
+              CHECKOUT_REF="$TAG"
+              SYNC_TAG="false"
+            fi
+          else
+            TAG="$EVENT_TAG"
+            CHECKOUT_REF="$TAG"
+            SYNC_TAG="false"
+          fi
+
           if [ -z "$TAG" ]; then
             echo "::error::Nenhuma tag de release identificada."
             exit 1
           fi
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
+          echo "sync_tag=$SYNC_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Verify signing secrets
         env:
@@ -52,7 +92,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.release_tag.outputs.tag }}
+          ref: ${{ steps.release_tag.outputs.checkout_ref }}
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -94,11 +135,23 @@ jobs:
           test -f "$PLAY_APK" || { echo "::error::APK não encontrado: $PLAY_APK"; exit 1; }
           ls -lh "$FOSS_APK" "$PLAY_APK"
 
-      - name: Upload APKs to GitHub Release
+      - name: Sync tag and upload APKs to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.release_tag.outputs.tag }}
+          SYNC_TAG: ${{ steps.release_tag.outputs.sync_tag }}
         run: |
+          if [ "$SYNC_TAG" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f "$TAG" HEAD
+            git push origin "refs/tags/$TAG" --force
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "FPtube APK" --notes "Release automática da branch main ($(git rev-parse --short HEAD))." --target main
+          fi
+
           gh release upload "$TAG" \
             app/build/outputs/apk/foss/release/app-foss-release.apk \
             app/build/outputs/apk/play/release/app-play-release.apk \
