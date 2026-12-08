@@ -42,7 +42,7 @@ data class EngineRulesConfig(
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         const val DEFAULT_ACCEPT_LANGUAGE = "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
         const val DEFAULT_PIPED_HOST = "https://pipedapi.kavin.rocks"
-        const val DEFAULT_INNERTUBE_ANDROID_VERSION = "17.31.35"
+        const val DEFAULT_INNERTUBE_ANDROID_VERSION = "20.10.38"
         const val DEFAULT_SEGMENTED_MIN_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB
         const val DEFAULT_SEGMENTED_CHUNK_SIZE_BYTES = 4L * 1024L * 1024L // 4 MB
         const val DEFAULT_SEGMENTED_MAX_CONNECTIONS = 6

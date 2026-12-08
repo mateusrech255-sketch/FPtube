@@ -19,7 +19,7 @@
     <string name="quality_max">हमेशा उच्चतम गुणवत्ता</string>
     <string name="show_progress_notification">डाउनलोड प्रगति दिखाएं</string>
     <string name="show_completed_notification">पूर्ण होने की सूचना दिखाएं</string>
-    <string name="version_label">संस्करण %1$s (%2$d)</string>
+    <string name="version_label">संस्करण %1$s</string>
     <string name="author_label">लेखक: वरिष्ठ एंड्रॉइड इंजीनियर</string>
     <string name="license_label">लाइसेंस: MIT</string>
     <string name="libraries_label">उपयोग की गई लाइब्रेरीज़:</string>

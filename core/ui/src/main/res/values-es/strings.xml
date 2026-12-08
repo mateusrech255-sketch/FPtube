@@ -18,7 +18,7 @@
     <string name="quality_max">Siempre máxima</string>
     <string name="show_progress_notification">Mostrar progreso de descarga</string>
     <string name="show_completed_notification">Mostrar descarga completada</string>
-    <string name="version_label">Versión %1$s (%2$d)</string>
+    <string name="version_label">Versión %1$s</string>
     <string name="author_label">Autor: Ingeniero Senior de Android</string>
     <string name="license_label">Licencia: MIT</string>
     <string name="libraries_label">Bibliotecas utilizadas:</string>

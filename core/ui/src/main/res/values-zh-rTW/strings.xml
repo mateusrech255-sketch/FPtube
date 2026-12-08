@@ -19,7 +19,7 @@
     <string name="quality_max">總是最高畫質</string>
     <string name="show_progress_notification">顯示下載進度</string>
     <string name="show_completed_notification">顯示完成通知</string>
-    <string name="version_label">版本 %1$s (%2$d)</string>
+    <string name="version_label">版本 %1$s</string>
     <string name="author_label">作者：高級 Android 工程師</string>
     <string name="license_label">授權條款：MIT</string>
     <string name="libraries_label">使用的開源套件：</string>

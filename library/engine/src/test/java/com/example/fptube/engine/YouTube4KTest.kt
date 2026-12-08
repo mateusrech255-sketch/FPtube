@@ -22,6 +22,7 @@ class YouTube4KTest {
     @Test
     fun test10RandomYouTubeUrlsForHighResAnd4K() = runBlocking {
         var successCount = 0
+        var directExtractionCount = 0
         var totalFormatsFound = 0
         var maxResFound = 0
 
@@ -33,11 +34,19 @@ class YouTube4KTest {
                 val info = result.data
                 val formats = info.formats ?: emptyList()
                 totalFormatsFound += formats.size
+                val hasDirectMedia = formats.any {
+                    !it.url.isNullOrBlank() &&
+                        !it.url.contains("youtube.com/watch") &&
+                        !it.url.contains("youtu.be/")
+                }
+                if (hasDirectMedia) {
+                    directExtractionCount++
+                }
                 val maxH = formats.maxOfOrNull { it.height } ?: 0
                 if (maxH > maxResFound) {
                     maxResFound = maxH
                 }
-                println(" -> Sucesso! Título: '${info.title}' | Formatos: ${formats.size} | Maior Resolução: ${maxH}p")
+                println(" -> Sucesso! client=${info.extractor} | Título: '${info.title}' | Formatos: ${formats.size} | Direct: $hasDirectMedia | Maior Resolução: ${maxH}p")
                 assertTrue("Vídeo ${index + 1} deve ter formatos", formats.isNotEmpty())
             } else {
                 println(" -> Falha ao extrair formatos para $url")
@@ -46,10 +55,36 @@ class YouTube4KTest {
 
         println("=== RESUMO DOS TESTES 4K/HD ===")
         println("URLs testadas com sucesso: $successCount / ${testUrls.size}")
+        println("URLs com stream direto extraído: $directExtractionCount / ${testUrls.size}")
         println("Total de formatos extraídos: $totalFormatsFound")
         println("Maior resolução encontrada: ${maxResFound}p")
 
         assertTrue("Pelo menos 8 de 10 URLs devem retornar com sucesso", successCount >= 8)
+        assertTrue("Pelo menos 8 de 10 URLs devem extrair URLs de mídia diretas reais (não Fallback)", directExtractionCount >= 8)
         assertTrue("A maior resolução encontrada deve ser >= 1080p (Full HD / 4K)", maxResFound >= 1080)
+    }
+
+    @Test
+    fun testResolveYouTubeStreamAndClientFallback() = runBlocking {
+        val url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        val primary = YoutubeDLUtils.resolveYouTubeStream(
+            originalUrl = url,
+            preferredFormatId = "137",
+            downloadType = "video",
+            forceRefresh = true
+        )
+        assertTrue("Stream primário deve resolver URL direta", primary != null && primary.mediaUrl.contains("googlevideo.com"))
+        assertTrue("Áudio complementar deve ser resolvido para formato adaptativo 137", !primary!!.audioUrl.isNullOrBlank())
+
+        val rotated = YoutubeDLUtils.resolveYouTubeStream(
+            originalUrl = url,
+            preferredFormatId = "137",
+            downloadType = "video",
+            forceRefresh = true,
+            excludeClient = primary.clientName
+        )
+        assertTrue("Fallback excluindo ${primary.clientName} deve resolver via outro cliente", rotated != null && rotated.mediaUrl.contains("googlevideo.com"))
+        assertTrue("Cliente alternativo deve ser diferente do excluído", rotated!!.clientName != primary.clientName)
+        assertTrue("User-Agent deve corresponder ao cliente alternativo", rotated.userAgent == YoutubeDLUtils.userAgentForClient(rotated.clientName))
     }
 }

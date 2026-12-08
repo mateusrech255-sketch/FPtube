@@ -19,7 +19,7 @@
     <string name="quality_max">항상 최고 화질</string>
     <string name="show_progress_notification">다운로드 진행 상황 표시</string>
     <string name="show_completed_notification">완료 알림 표시</string>
-    <string name="version_label">버전 %1$s (%2$d)</string>
+    <string name="version_label">버전 %1$s</string>
     <string name="author_label">작성자: 수석 Android 엔지니어</string>
     <string name="license_label">라이선스: MIT</string>
     <string name="libraries_label">사용된 라이브러리:</string>

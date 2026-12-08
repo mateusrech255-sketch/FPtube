@@ -19,7 +19,7 @@
     <string name="quality_max">أعلى جودة دائمًا</string>
     <string name="show_progress_notification">إظهار تقدم التنزيل</string>
     <string name="show_completed_notification">إظهار إشعار الإكمال</string>
-    <string name="version_label">الإصدار %1$s (%2$d)</string>
+    <string name="version_label">الإصدار %1$s</string>
     <string name="author_label">المؤلف: كبير مهندسي أندرويد</string>
     <string name="license_label">الترخيص: MIT</string>
     <string name="libraries_label">المكتبات المستخدمة:</string>

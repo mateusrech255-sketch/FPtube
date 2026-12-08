@@ -161,13 +161,8 @@ private fun getVersionName(context: Context): String {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0)
         }
-        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pInfo.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            pInfo.versionCode.toLong()
-        }
-        context.getString(UiR.string.version_label, pInfo.versionName, versionCode)
+        val versionName = pInfo.versionName ?: return "N/A"
+        context.getString(UiR.string.version_label, versionName)
     } catch (e: Exception) {
         "N/A"
     }

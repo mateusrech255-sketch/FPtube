@@ -140,6 +140,7 @@ class DownloadWorker @AssistedInject constructor(
 
             var targetUrl = download.url
             var targetFormat = downloadFormat
+            var lastResolvedYouTubeClient: String? = null
 
             val isAudioRequest = download.downloadType.equals("audio", ignoreCase = true) ||
                 download.downloadType.equals("Áudio", ignoreCase = true)
@@ -228,10 +229,20 @@ class DownloadWorker @AssistedInject constructor(
                         originalUrl = download.url,
                         preferredFormatId = download.formatId,
                         downloadType = download.downloadType,
-                        forceRefresh = forceRefresh
-                    ) ?: throw Exception("Não foi possível extrair a URL de mídia direta do YouTube.")
+                        forceRefresh = forceRefresh,
+                        excludeClient = if (forceRefresh) lastResolvedYouTubeClient else null
+                    ) ?: run {
+                        val reason = YoutubeDLUtils.getLastYouTubeError(download.url)
+                        val msg = if (!reason.isNullOrBlank()) {
+                            "Não foi possível extrair a URL de mídia direta do YouTube ($reason)."
+                        } else {
+                            "Não foi possível extrair a URL de mídia direta do YouTube."
+                        }
+                        throw Exception(msg)
+                    }
 
-                    AppLogger.i("[YOUTUBE] Stream resolvido (format=${resolvedStream.formatId}, ext=${resolvedStream.ext}, refresh=$forceRefresh)", "DownloadWorker")
+                    lastResolvedYouTubeClient = resolvedStream.clientName
+                    AppLogger.i("[YOUTUBE] Stream resolvido (client=${resolvedStream.clientName}, format=${resolvedStream.formatId}, ext=${resolvedStream.ext}, refresh=$forceRefresh)", "DownloadWorker")
                     targetUrl = resolvedStream.mediaUrl
                     targetFormat = "best"
                     options["ext"] = resolvedStream.ext

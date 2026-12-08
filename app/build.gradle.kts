@@ -13,11 +13,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "br.com.fpagency.fptube"
+        applicationId = "br.com.fpagency.tube"
         minSdk = 30
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.0.1.4.0"
+        versionCode = 1
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
