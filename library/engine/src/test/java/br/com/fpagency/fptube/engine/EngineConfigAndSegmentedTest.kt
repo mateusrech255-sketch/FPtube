@@ -120,6 +120,22 @@ class EngineConfigAndSegmentedTest {
     }
 
     @Test
+    fun `SegmentedDownloader stripRangeParam removes range query cleanly in any position`() {
+        assertEquals(
+            "https://rr1.googlevideo.com/videoplayback?expire=123&clen=999",
+            SegmentedDownloader.stripRangeParam("https://rr1.googlevideo.com/videoplayback?range=0-100&expire=123&clen=999")
+        )
+        assertEquals(
+            "https://rr1.googlevideo.com/videoplayback?expire=123&clen=999",
+            SegmentedDownloader.stripRangeParam("https://rr1.googlevideo.com/videoplayback?expire=123&range=0-100&clen=999")
+        )
+        assertEquals(
+            "https://rr1.googlevideo.com/videoplayback?expire=123",
+            SegmentedDownloader.stripRangeParam("https://rr1.googlevideo.com/videoplayback?expire=123&range=0-100")
+        )
+    }
+
+    @Test
     fun `TikTokExtractor parseTikWmJson omits watermark-free streams when allowWatermarkRemoval is false`() {
         val sampleJson = """
             {

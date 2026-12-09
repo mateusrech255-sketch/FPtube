@@ -20,6 +20,7 @@ import java.net.HttpURLConnection
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -99,6 +100,12 @@ class SegmentedDownloader @Inject constructor() {
             }
             return (bitsPerSec / 8.0).toLong().coerceAtLeast(1024L)
         }
+
+        internal fun stripRangeParam(url: String): String {
+            var cleaned = url.replace(Regex("""([?&])range=[^&]*&"""), "$1")
+            cleaned = cleaned.replace(Regex("""[?&]range=[^&]*$"""), "")
+            return cleaned
+        }
     }
 
     suspend fun download(
@@ -124,6 +131,17 @@ class SegmentedDownloader @Inject constructor() {
                 maxConnections = rules.segmentedMaxConnections
             )
             if (plan != null) {
+                // Pré-verificação rápida do segmento final (1 KB): detecta URLs restritas por PO Token (HTTP 403)
+                // em <200ms antes de baixar dezenas de MB nos segmentos iniciais.
+                val tailCheck = probeGoogleVideoTail(
+                    baseGoogleUrl = stripRangeParam(streamUrl),
+                    totalBytes = clenBytes,
+                    userAgent = userAgent
+                )
+                if (!tailCheck.first) {
+                    return@coroutineScope tailCheck
+                }
+
                 return@coroutineScope downloadSegmented(
                     streamUrl = streamUrl,
                     targetFile = targetFile,
@@ -234,6 +252,40 @@ class SegmentedDownloader @Inject constructor() {
         }
     }
 
+    private fun probeGoogleVideoTail(
+        baseGoogleUrl: String,
+        totalBytes: Long,
+        userAgent: String
+    ): Pair<Boolean, String> {
+        if (totalBytes <= 1024L) return Pair(true, "")
+        val tailStart = (totalBytes - 1024L).coerceAtLeast(0L)
+        val tailEnd = totalBytes - 1L
+        val sep = if (baseGoogleUrl.contains("?")) "&" else "?"
+        val tailUrl = "${baseGoogleUrl}${sep}range=$tailStart-$tailEnd"
+        var conn: HttpURLConnection? = null
+        return try {
+            val opened = NetworkSecurityUtils.openSafeConnectionWithRedirects(
+                startUrl = tailUrl,
+                connectTimeoutMs = 8000,
+                readTimeoutMs = 10000,
+                headers = mapOf("User-Agent" to userAgent)
+            ) ?: return Pair(true, "")
+            conn = opened.second
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_FORBIDDEN || code == HttpURLConnection.HTTP_GONE) {
+                AppLogger.w("Pré-verificação do segmento final retornou HTTP $code (URL restrita/expirada)", "SegmentedDownloader")
+                Pair(false, "HTTP $code no segmento final")
+            } else {
+                Pair(true, "")
+            }
+        } catch (_: Exception) {
+            // Erros transitórios de rede não bloqueiam o início do download segmentado
+            Pair(true, "")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     private suspend fun downloadSegmented(
         streamUrl: String,
         targetFile: File,
@@ -260,10 +312,11 @@ class SegmentedDownloader @Inject constructor() {
 
             val totalDownloaded = AtomicLong(preCompletedBytes)
             val lastProgressTime = AtomicLong(0L)
+            val fatalError = AtomicReference<String?>(null)
             val startTime = System.currentTimeMillis()
             val semaphore = Semaphore(plan.workerCount)
             val baseGoogleUrl = if (rangeMode == RangeMode.GOOGLE_QUERY_PARAM) {
-                DownloadEngine.RANGE_PARAM_REGEX.replace(streamUrl, "")
+                stripRangeParam(streamUrl)
             } else {
                 streamUrl
             }
@@ -277,10 +330,12 @@ class SegmentedDownloader @Inject constructor() {
 
             val tasks = pendingIndices.map { chunkIdx ->
                 async(Dispatchers.IO) {
+                    fatalError.get()?.let { return@async Pair(false, it) }
                     semaphore.withPermit {
                         if (!currentCoroutineContext().isActive || isCancelled()) {
                             return@withPermit Pair(false, "Download cancelled")
                         }
+                        fatalError.get()?.let { return@withPermit Pair(false, it) }
 
                         val rangeStart = chunkIdx.toLong() * plan.chunkSize
                         val rangeEnd = minOf(rangeStart + plan.chunkSize - 1L, plan.totalBytes - 1L)
@@ -294,6 +349,7 @@ class SegmentedDownloader @Inject constructor() {
                             if (!currentCoroutineContext().isActive || isCancelled()) {
                                 return@withPermit Pair(false, "Download cancelled")
                             }
+                            fatalError.get()?.let { return@withPermit Pair(false, it) }
 
                             var writtenInAttempt = 0L
                             var conn: HttpURLConnection? = null
@@ -333,18 +389,28 @@ class SegmentedDownloader @Inject constructor() {
                                 }
                                 if (!expectedOk) {
                                     lastErr = "HTTP $code no segmento $chunkIdx"
-                                    delay(400L * (attempt + 1))
+                                    // Fail-fast em HTTP 403/410: após 1 retentativa rápida, aborta todos os demais
+                                    // segmentos pendentes para permitir rotação imediata de cliente/URL no Worker.
+                                    if ((code == HttpURLConnection.HTTP_FORBIDDEN || code == HttpURLConnection.HTTP_GONE) && attempt >= 1) {
+                                        fatalError.compareAndSet(null, lastErr)
+                                        return@withPermit Pair(false, lastErr)
+                                    }
+                                    delay(300L * (attempt + 1))
                                     continue
                                 }
 
                                 val cType = conn.contentType?.lowercase(Locale.US) ?: ""
                                 if (cType.contains("text/html")) {
-                                    return@withPermit Pair(false, "Recebido HTML em vez de mídia no segmento $chunkIdx")
+                                    val htmlErr = "Recebido HTML em vez de mídia no segmento $chunkIdx"
+                                    fatalError.compareAndSet(null, htmlErr)
+                                    return@withPermit Pair(false, htmlErr)
                                 }
 
                                 val contentLen = conn.contentLengthLong
                                 if (contentLen > expectedChunkLen) {
-                                    return@withPermit Pair(false, "Servidor ignorou faixa Range ($contentLen > $expectedChunkLen)")
+                                    val rangeErr = "Servidor ignorou faixa Range ($contentLen > $expectedChunkLen)"
+                                    fatalError.compareAndSet(null, rangeErr)
+                                    return@withPermit Pair(false, rangeErr)
                                 }
 
                                 RandomAccessFile(targetFile, "rw").use { raf ->
@@ -355,8 +421,11 @@ class SegmentedDownloader @Inject constructor() {
                                             if (!currentCoroutineContext().isActive || isCancelled()) {
                                                 return@withPermit Pair(false, "Download cancelled")
                                             }
+                                            fatalError.get()?.let { return@withPermit Pair(false, it) }
                                             if (writtenInAttempt + r > expectedChunkLen) {
-                                                return@withPermit Pair(false, "Overflow detectado no segmento $chunkIdx")
+                                                val overflowErr = "Overflow detectado no segmento $chunkIdx"
+                                                fatalError.compareAndSet(null, overflowErr)
+                                                return@withPermit Pair(false, overflowErr)
                                             }
                                             rateLimiter?.acquire(r)
                                             raf.write(buf, 0, r)
@@ -415,7 +484,7 @@ class SegmentedDownloader @Inject constructor() {
             }
 
             val results = tasks.awaitAll()
-            val failure = results.firstOrNull { !it.first }
+            val failure = fatalError.get()?.let { Pair(false, it) } ?: results.firstOrNull { !it.first }
             if (failure != null) {
                 return@coroutineScope failure
             }

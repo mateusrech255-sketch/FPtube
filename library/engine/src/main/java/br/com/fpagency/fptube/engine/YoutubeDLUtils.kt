@@ -15,9 +15,9 @@ data class ResolvedYouTubeStream(
     val mediaUrl: String,
     val audioUrl: String? = null,
     val ext: String = "mp4",
-    val userAgent: String = YoutubeDLUtils.ANDROID_USER_AGENT,
+    val userAgent: String = YoutubeDLUtils.VISIONOS_USER_AGENT,
     val formatId: String? = null,
-    val clientName: String = "ANDROID"
+    val clientName: String = "VISIONOS"
 )
 
 object YoutubeDLUtils {
@@ -426,45 +426,14 @@ object YoutubeDLUtils {
         val buildClientJson: (visitorData: String?) -> JSONObject
     )
 
-    private fun buildInnerTubeClients(excludeClient: String? = null): List<InnerTubeClientSpec> {
+    private fun buildInnerTubeClients(excludedClients: Set<String> = emptySet()): List<InnerTubeClientSpec> {
         val androidVer = resolvedAndroidClientVersion()
         val androidUa = "com.google.android.youtube/$androidVer (Linux; U; Android 11) gzip"
         val visionUa = YoutubeDLConfig.getCurrentRules().visionOsUserAgent
 
+        // VISIONOS primeiro: entrega streams completos (inclusive 4K/1080p/áudio) sem exigir PO Token
+        // nos segmentos finais (clientes ANDROID/IOS/ANDROID_VR sofrem HTTP 403 após a janela inicial sem PO Token).
         val clients = listOf(
-            InnerTubeClientSpec(
-                clientName = "ANDROID",
-                userAgent = androidUa,
-                requiresVisitorData = false
-            ) { vd ->
-                JSONObject().apply {
-                    put("clientName", "ANDROID")
-                    put("clientVersion", androidVer)
-                    put("androidSdkVersion", 30)
-                    put("osName", "Android")
-                    put("osVersion", "11")
-                    put("hl", "pt")
-                    put("gl", "BR")
-                    if (!vd.isNullOrBlank()) put("visitorData", vd)
-                }
-            },
-            InnerTubeClientSpec(
-                clientName = "IOS",
-                userAgent = IOS_USER_AGENT,
-                requiresVisitorData = false
-            ) { vd ->
-                JSONObject().apply {
-                    put("clientName", "IOS")
-                    put("clientVersion", "20.10.4")
-                    put("deviceMake", "Apple")
-                    put("deviceModel", "iPhone16,2")
-                    put("osName", "iPhone")
-                    put("osVersion", "18.3.2.22D82")
-                    put("hl", "pt")
-                    put("gl", "BR")
-                    if (!vd.isNullOrBlank()) put("visitorData", vd)
-                }
-            },
             InnerTubeClientSpec(
                 clientName = "VISIONOS",
                 userAgent = visionUa,
@@ -499,12 +468,49 @@ object YoutubeDLUtils {
                     put("gl", "BR")
                     if (!vd.isNullOrBlank()) put("visitorData", vd)
                 }
+            },
+            InnerTubeClientSpec(
+                clientName = "IOS",
+                userAgent = IOS_USER_AGENT,
+                requiresVisitorData = false
+            ) { vd ->
+                JSONObject().apply {
+                    put("clientName", "IOS")
+                    put("clientVersion", "20.10.4")
+                    put("deviceMake", "Apple")
+                    put("deviceModel", "iPhone16,2")
+                    put("osName", "iPhone")
+                    put("osVersion", "18.3.2.22D82")
+                    put("hl", "pt")
+                    put("gl", "BR")
+                    if (!vd.isNullOrBlank()) put("visitorData", vd)
+                }
+            },
+            InnerTubeClientSpec(
+                clientName = "ANDROID",
+                userAgent = androidUa,
+                requiresVisitorData = false
+            ) { vd ->
+                JSONObject().apply {
+                    put("clientName", "ANDROID")
+                    put("clientVersion", androidVer)
+                    put("androidSdkVersion", 30)
+                    put("osName", "Android")
+                    put("osVersion", "11")
+                    put("hl", "pt")
+                    put("gl", "BR")
+                    if (!vd.isNullOrBlank()) put("visitorData", vd)
+                }
             }
         )
 
-        if (excludeClient.isNullOrBlank()) return clients
-        val excludedUpper = excludeClient.uppercase()
-        return clients.filter { it.clientName != excludedUpper } + clients.filter { it.clientName == excludedUpper }
+        val normalizedExcluded = excludedClients
+            .map { it.trim().uppercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalizedExcluded.isEmpty()) return clients
+        return clients.filter { it.clientName !in normalizedExcluded } +
+            clients.filter { it.clientName in normalizedExcluded }
     }
 
     private fun executeInnerTubeClient(
@@ -563,14 +569,14 @@ object YoutubeDLUtils {
     private fun extractViaInnerTube(
         videoId: String,
         forceRefresh: Boolean = false,
-        excludeClient: String? = null
+        excludedClients: Set<String> = emptySet()
     ): InnerTubeExtraction? {
         if (forceRefresh) {
             invalidateVisitorData()
         }
         clearYouTubeError(videoId)
 
-        val clients = buildInnerTubeClients(excludeClient)
+        val clients = buildInnerTubeClients(excludedClients)
         var visitorData: String? = null
 
         for (spec in clients) {
@@ -636,7 +642,8 @@ object YoutubeDLUtils {
         url: String,
         useOAuth2: Boolean = false,
         forceRefresh: Boolean = false,
-        excludeClient: String? = null
+        excludeClient: String? = null,
+        excludedClients: Set<String> = emptySet()
     ): EngineOperationResult<VideoInfo> = withContext(Dispatchers.IO) {
         if (!NetworkSecurityUtils.isSafeExternalUrl(url)) {
             return@withContext EngineOperationResult.ExtractionError("URL bloqueada por política de segurança.")
@@ -645,8 +652,12 @@ object YoutubeDLUtils {
         if (platform == Platform.YOUTUBE && !EnginePolicyHolder.current.allowYouTube) {
             return@withContext EngineOperationResult.ExtractionError("O YouTube não é suportado nesta edição do aplicativo.")
         }
+        val allExcludedClients = buildSet {
+            addAll(excludedClients)
+            if (!excludeClient.isNullOrBlank()) add(excludeClient)
+        }
         if (platform == Platform.YOUTUBE) {
-            if (!forceRefresh && excludeClient.isNullOrBlank()) {
+            if (!forceRefresh && allExcludedClients.isEmpty()) {
                 synchronized(formatsCache) {
                     val cached = formatsCache[url]
                     if (cached != null && System.currentTimeMillis() - cached.first < FORMATS_CACHE_TTL_MS) {
@@ -669,11 +680,15 @@ object YoutubeDLUtils {
             var videoDuration = 0
             val vId = extractYouTubeVideoId(url)
             var videoId = vId ?: "video_${System.currentTimeMillis()}"
-            var winningClient = "ANDROID"
+            var winningClient = "VISIONOS"
 
-            // 1. Extração primária multi-cliente via InnerTube (ANDROID -> IOS -> VISIONOS -> ANDROID_VR)
+            // 1. Extração primária multi-cliente via InnerTube (VISIONOS -> ANDROID_VR -> IOS -> ANDROID)
             if (vId != null) {
-                val innerTube = extractViaInnerTube(vId, forceRefresh = forceRefresh, excludeClient = excludeClient)
+                val innerTube = extractViaInnerTube(
+                    vId,
+                    forceRefresh = forceRefresh,
+                    excludedClients = allExcludedClients
+                )
                 if (innerTube != null && innerTube.formats.isNotEmpty()) {
                     videoTitle = innerTube.title
                     videoUploader = innerTube.uploader
@@ -857,13 +872,15 @@ object YoutubeDLUtils {
         preferredFormatId: String?,
         downloadType: String? = "video",
         forceRefresh: Boolean = false,
-        excludeClient: String? = null
+        excludeClient: String? = null,
+        excludedClients: Set<String> = emptySet()
     ): ResolvedYouTubeStream? = withContext(Dispatchers.IO) {
         try {
             var successResult = fetchVideoFormats(
                 url = originalUrl,
                 forceRefresh = forceRefresh,
-                excludeClient = excludeClient
+                excludeClient = excludeClient,
+                excludedClients = excludedClients
             ) as? EngineOperationResult.Success<VideoInfo>
 
             if (successResult != null) {
@@ -873,7 +890,8 @@ object YoutubeDLUtils {
                     successResult = fetchVideoFormats(
                         url = originalUrl,
                         forceRefresh = true,
-                        excludeClient = excludeClient
+                        excludeClient = excludeClient,
+                        excludedClients = excludedClients
                     ) as? EngineOperationResult.Success<VideoInfo>
                     if (successResult != null) {
                         formats = successResult.data.formats ?: emptyList()
@@ -886,7 +904,7 @@ object YoutubeDLUtils {
                 val extra = finalResult.extraData as? Pair<*, *>
                 val winningClient = (extra?.second as? String)
                     ?: finalResult.data.extractor
-                    ?: "ANDROID"
+                    ?: "VISIONOS"
                 val clientUserAgent = userAgentForClient(winningClient)
 
                 val videoFormats = validFormats.filter { it.vcodec != "none" && it.height > 0 }

@@ -141,6 +141,7 @@ class DownloadWorker @AssistedInject constructor(
             var targetUrl = download.url
             var targetFormat = downloadFormat
             var lastResolvedYouTubeClient: String? = null
+            val failedYouTubeClients = mutableSetOf<String>()
 
             val isAudioRequest = download.downloadType.equals("audio", ignoreCase = true) ||
                 download.downloadType.equals("Áudio", ignoreCase = true)
@@ -230,7 +231,7 @@ class DownloadWorker @AssistedInject constructor(
                         preferredFormatId = download.formatId,
                         downloadType = download.downloadType,
                         forceRefresh = forceRefresh,
-                        excludeClient = if (forceRefresh) lastResolvedYouTubeClient else null
+                        excludedClients = if (forceRefresh) failedYouTubeClients.toSet() else emptySet()
                     ) ?: run {
                         val reason = YoutubeDLUtils.getLastYouTubeError(download.url)
                         val msg = if (!reason.isNullOrBlank()) {
@@ -303,10 +304,29 @@ class DownloadWorker @AssistedInject constructor(
 
             var result = engine.execute(targetUrl, tempDir, targetFormat, options, extraArgs, processId, progressCallback)
 
-            // Se falhar por expiração de URL assinada em cache (HTTP 403/410), invalida cache e tenta 1 vez com URL recém-extraída
-            if (result.exitCode != 0 && !isStopped) {
-                AppLogger.w("Primeira tentativa falhou (${result.error}). Renovando URL sem cache...", "DownloadWorker")
-                resolvePlatformStream(forceRefresh = true)
+            // Se falhar por expiração de URL assinada ou restrição de cliente (HTTP 403/410),
+            // invalida cache e rotaciona pelos demais clientes disponíveis antes de falhar.
+            val maxRefreshRetries = if (download.platform == "YOUTUBE") 3 else 1
+            var refreshAttempt = 0
+            while (result.exitCode != 0 && !isStopped && refreshAttempt < maxRefreshRetries) {
+                refreshAttempt++
+                if (download.platform == "YOUTUBE") {
+                    lastResolvedYouTubeClient?.let { failedYouTubeClients.add(it) }
+                }
+                AppLogger.w(
+                    "Tentativa $refreshAttempt falhou (${result.error}). Renovando URL sem cache (excluídos=$failedYouTubeClients)...",
+                    "DownloadWorker"
+                )
+                try {
+                    resolvePlatformStream(forceRefresh = true)
+                } catch (e: Exception) {
+                    AppLogger.w("Não foi possível resolver stream alternativo: ${e.message}", "DownloadWorker")
+                    break
+                }
+                if (download.platform == "YOUTUBE" && lastResolvedYouTubeClient != null && lastResolvedYouTubeClient in failedYouTubeClients) {
+                    AppLogger.w("Todos os clientes YouTube disponíveis já falharam ($failedYouTubeClients).", "DownloadWorker")
+                    break
+                }
                 result = engine.execute(targetUrl, tempDir, targetFormat, options, extraArgs, processId, progressCallback)
             }
 

@@ -87,4 +87,38 @@ class YouTube4KTest {
         assertTrue("Cliente alternativo deve ser diferente do excluído", rotated!!.clientName != primary.clientName)
         assertTrue("User-Agent deve corresponder ao cliente alternativo", rotated.userAgent == YoutubeDLUtils.userAgentForClient(rotated.clientName))
     }
+
+    @Test
+    fun testLongYouTubeVideoTailSegmentDoesNotReturn403() = runBlocking {
+        // Regressão para "HTTP 403 no segmento 22": clientes móveis sem PO Token falham após os primeiros segmentos.
+        val url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+        val stream = YoutubeDLUtils.resolveYouTubeStream(
+            originalUrl = url,
+            preferredFormatId = "yt_1080p",
+            downloadType = "video",
+            forceRefresh = true
+        )
+        assertTrue("Stream 1080p deve ser resolvido com URL direta", stream != null && stream.mediaUrl.contains("googlevideo.com"))
+
+        val clen = DownloadEngine.CLEN_REGEX.find(stream!!.mediaUrl)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        assertTrue("Stream 1080p deve possuir clen > 50MB (atual=$clen)", clen > 50L * 1024L * 1024L)
+
+        val baseUrl = SegmentedDownloader.stripRangeParam(stream.mediaUrl)
+        val sep = if (baseUrl.contains("?")) "&" else "?"
+        val tailStart = clen - 1024L
+        val tailEnd = clen - 1L
+        val opened = NetworkSecurityUtils.openSafeConnectionWithRedirects(
+            startUrl = "${baseUrl}${sep}range=$tailStart-$tailEnd",
+            connectTimeoutMs = 10000,
+            readTimeoutMs = 10000,
+            headers = mapOf("User-Agent" to stream.userAgent)
+        )
+        try {
+            assertTrue("Conexão para segmento final deve abrir", opened != null)
+            val code = opened!!.second.responseCode
+            assertTrue("Segmento final deve retornar 200/206 sem HTTP 403 (client=${stream.clientName}, HTTP=$code)", code in 200..299)
+        } finally {
+            opened?.second?.disconnect()
+        }
+    }
 }
