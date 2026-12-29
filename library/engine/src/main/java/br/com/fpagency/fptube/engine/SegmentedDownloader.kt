@@ -114,25 +114,54 @@ class SegmentedDownloader @Inject constructor() {
         userAgent: String,
         rules: EngineRulesConfig,
         maxBytesPerSec: Long = 0L,
+        maxConnectionsOverride: Int? = null,
+        globalBandwidthController: BandwidthController? = null,
         isCancelled: () -> Boolean,
         onProgress: (Float, Long, String) -> Unit
+    ): Pair<Boolean, String> = downloadWithStats(
+        streamUrl = streamUrl,
+        targetFile = targetFile,
+        userAgent = userAgent,
+        rules = rules,
+        maxBytesPerSec = maxBytesPerSec,
+        maxConnectionsOverride = maxConnectionsOverride,
+        globalBandwidthController = globalBandwidthController,
+        isCancelled = isCancelled,
+        onProgressWithStats = { progress, _, _, eta, speed -> onProgress(progress, eta, speed) }
+    )
+
+    suspend fun downloadWithStats(
+        streamUrl: String,
+        targetFile: File,
+        userAgent: String,
+        rules: EngineRulesConfig,
+        maxBytesPerSec: Long = 0L,
+        maxConnectionsOverride: Int? = null,
+        globalBandwidthController: BandwidthController? = null,
+        isCancelled: () -> Boolean,
+        onProgressWithStats: (progress: Float, downloadedBytes: Long, totalBytes: Long, etaSeconds: Long, speedStr: String) -> Unit
     ): Pair<Boolean, String> = coroutineScope {
         val segFile = File(targetFile.parentFile, "${targetFile.name}.seg")
-        val rateLimiter = if (maxBytesPerSec > 0L) BandwidthLimiter(maxBytesPerSec) else null
+        val localRateLimiter = if (globalBandwidthController == null && maxBytesPerSec > 0L) {
+            BandwidthLimiter(maxBytesPerSec)
+        } else null
+        val effectiveMaxConnections = (maxConnectionsOverride ?: rules.segmentedMaxConnections)
+            .coerceIn(1, rules.segmentedMaxConnections.coerceAtLeast(1))
 
         val clenBytes = DownloadEngine.CLEN_REGEX.find(streamUrl)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val isGoogleVideo = streamUrl.contains("googlevideo.com", ignoreCase = true)
 
         if (isGoogleVideo && clenBytes > 0L) {
+            if (!hasEnoughDiskSpace(targetFile, clenBytes)) {
+                return@coroutineScope Pair(false, "INSUFFICIENT_STORAGE")
+            }
             val plan = buildSegmentPlan(
                 totalBytes = clenBytes,
                 minSizeBytes = rules.segmentedMinSizeBytes,
                 preferredChunkSize = rules.segmentedChunkSizeBytes,
-                maxConnections = rules.segmentedMaxConnections
+                maxConnections = effectiveMaxConnections
             )
             if (plan != null) {
-                // Pré-verificação rápida do segmento final (1 KB): detecta URLs restritas por PO Token (HTTP 403)
-                // em <200ms antes de baixar dezenas de MB nos segmentos iniciais.
                 val tailCheck = probeGoogleVideoTail(
                     baseGoogleUrl = stripRangeParam(streamUrl),
                     totalBytes = clenBytes,
@@ -149,9 +178,10 @@ class SegmentedDownloader @Inject constructor() {
                     plan = plan,
                     rangeMode = RangeMode.GOOGLE_QUERY_PARAM,
                     userAgent = userAgent,
-                    rateLimiter = rateLimiter,
+                    rateLimiter = localRateLimiter,
+                    globalBandwidthController = globalBandwidthController,
                     isCancelled = isCancelled,
-                    onProgress = onProgress
+                    onProgressWithStats = onProgressWithStats
                 )
             }
         }
@@ -182,11 +212,15 @@ class SegmentedDownloader @Inject constructor() {
                 probeConn.disconnect()
                 probeConn = null
 
+                if (totalBytes > 0L && !hasEnoughDiskSpace(targetFile, totalBytes)) {
+                    return@coroutineScope Pair(false, "INSUFFICIENT_STORAGE")
+                }
+
                 val plan = buildSegmentPlan(
                     totalBytes = totalBytes,
                     minSizeBytes = rules.segmentedMinSizeBytes,
                     preferredChunkSize = rules.segmentedChunkSizeBytes,
-                    maxConnections = rules.segmentedMaxConnections
+                    maxConnections = effectiveMaxConnections
                 )
                 if (plan != null) {
                     return@coroutineScope downloadSegmented(
@@ -196,35 +230,36 @@ class SegmentedDownloader @Inject constructor() {
                         plan = plan,
                         rangeMode = RangeMode.HTTP_HEADER,
                         userAgent = userAgent,
-                        rateLimiter = rateLimiter,
+                        rateLimiter = localRateLimiter,
+                        globalBandwidthController = globalBandwidthController,
                         isCancelled = isCancelled,
-                        onProgress = onProgress
+                        onProgressWithStats = onProgressWithStats
                     )
                 }
-                // Arquivo pequeno que respondeu 206: baixa em stream único
                 return@coroutineScope downloadSingleStream(
                     streamUrl = resolvedUrl,
                     existingConn = null,
                     targetFile = targetFile,
                     segFile = segFile,
                     userAgent = userAgent,
-                    rateLimiter = rateLimiter,
+                    rateLimiter = localRateLimiter,
+                    globalBandwidthController = globalBandwidthController,
                     isCancelled = isCancelled,
-                    onProgress = onProgress
+                    onProgressWithStats = onProgressWithStats
                 )
             }
 
             if (code in 200..299) {
-                // Servidor retornou 200 OK completo (ignora Range): aproveita a conexão já aberta
                 val result = downloadSingleStream(
                     streamUrl = opened.first,
                     existingConn = probeConn,
                     targetFile = targetFile,
                     segFile = segFile,
                     userAgent = userAgent,
-                    rateLimiter = rateLimiter,
+                    rateLimiter = localRateLimiter,
+                    globalBandwidthController = globalBandwidthController,
                     isCancelled = isCancelled,
-                    onProgress = onProgress
+                    onProgressWithStats = onProgressWithStats
                 )
                 probeConn = null
                 return@coroutineScope result
@@ -239,9 +274,10 @@ class SegmentedDownloader @Inject constructor() {
                 targetFile = targetFile,
                 segFile = segFile,
                 userAgent = userAgent,
-                rateLimiter = rateLimiter,
+                rateLimiter = localRateLimiter,
+                globalBandwidthController = globalBandwidthController,
                 isCancelled = isCancelled,
-                onProgress = onProgress
+                onProgressWithStats = onProgressWithStats
             )
         } catch (e: CancellationException) {
             throw e
@@ -250,6 +286,16 @@ class SegmentedDownloader @Inject constructor() {
         } finally {
             probeConn?.disconnect()
         }
+    }
+
+    private fun hasEnoughDiskSpace(targetFile: File, requiredBytes: Long): Boolean {
+        return runCatching {
+            val dir = targetFile.parentFile ?: return true
+            if (!dir.exists()) dir.mkdirs()
+            val stat = android.os.StatFs(dir.absolutePath)
+            val safetyMargin = 16L * 1024L * 1024L
+            stat.availableBytes >= (requiredBytes + safetyMargin)
+        }.getOrDefault(true)
     }
 
     private fun probeGoogleVideoTail(
@@ -294,8 +340,9 @@ class SegmentedDownloader @Inject constructor() {
         rangeMode: RangeMode,
         userAgent: String,
         rateLimiter: BandwidthLimiter?,
+        globalBandwidthController: BandwidthController?,
         isCancelled: () -> Boolean,
-        onProgress: (Float, Long, String) -> Unit
+        onProgressWithStats: (Float, Long, Long, Long, String) -> Unit
     ): Pair<Boolean, String> = coroutineScope {
         val urlFingerprint = urlFingerprint(streamUrl)
         val completedChunks = loadOrInitSegmentState(targetFile, segFile, urlFingerprint, plan)
@@ -324,7 +371,7 @@ class SegmentedDownloader @Inject constructor() {
             val pendingIndices = (0 until plan.totalChunks).filter { !completedChunks[it] }
             if (pendingIndices.isEmpty() && targetFile.length() == plan.totalBytes) {
                 segFile.delete()
-                onProgress(100f, 0L, formatSpeed(0.0))
+                onProgressWithStats(100f, plan.totalBytes, plan.totalBytes, 0L, formatSpeed(0.0))
                 return@coroutineScope Pair(true, "")
             }
 
@@ -427,7 +474,11 @@ class SegmentedDownloader @Inject constructor() {
                                                 fatalError.compareAndSet(null, overflowErr)
                                                 return@withPermit Pair(false, overflowErr)
                                             }
-                                            rateLimiter?.acquire(r)
+                                            if (globalBandwidthController != null) {
+                                                globalBandwidthController.acquire(r)
+                                            } else {
+                                                rateLimiter?.acquire(r)
+                                            }
                                             raf.write(buf, 0, r)
                                             writtenInAttempt += r
                                             val downloadedNow = totalDownloaded.addAndGet(r.toLong())
@@ -443,7 +494,7 @@ class SegmentedDownloader @Inject constructor() {
                                                 val eta = if (speed > 0.0) {
                                                     ((plan.totalBytes - downloadedNow) / speed).toLong().coerceAtLeast(0L)
                                                 } else 0L
-                                                onProgress(progress, eta, speedStr)
+                                                onProgressWithStats(progress, downloadedNow, plan.totalBytes, eta, speedStr)
                                             }
                                         }
                                     }
@@ -510,8 +561,9 @@ class SegmentedDownloader @Inject constructor() {
         segFile: File,
         userAgent: String,
         rateLimiter: BandwidthLimiter?,
+        globalBandwidthController: BandwidthController?,
         isCancelled: () -> Boolean,
-        onProgress: (Float, Long, String) -> Unit
+        onProgressWithStats: (Float, Long, Long, Long, String) -> Unit
     ): Pair<Boolean, String> = coroutineScope {
         segFile.delete()
         var connection = existingConn
@@ -549,7 +601,11 @@ class SegmentedDownloader @Inject constructor() {
                         if (!coroutineContext.isActive || isCancelled()) {
                             return@coroutineScope Pair(false, "Download cancelled")
                         }
-                        rateLimiter?.acquire(bytesRead)
+                        if (globalBandwidthController != null) {
+                            globalBandwidthController.acquire(bytesRead)
+                        } else {
+                            rateLimiter?.acquire(bytesRead)
+                        }
                         output.write(buffer, 0, bytesRead)
                         bytesDownloaded += bytesRead
 
@@ -561,7 +617,7 @@ class SegmentedDownloader @Inject constructor() {
                             val speed = bytesDownloaded / elapsedSec
                             val speedStr = formatSpeed(speed)
                             val eta = if (speed > 0 && fileLength > 0) ((fileLength - bytesDownloaded) / speed).toLong() else 0L
-                            onProgress(progress, eta, speedStr)
+                            onProgressWithStats(progress, bytesDownloaded, fileLength.coerceAtLeast(0L), eta, speedStr)
                         }
                     }
                     output.flush()

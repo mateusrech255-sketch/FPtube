@@ -1,26 +1,27 @@
 package br.com.fpagency.fptube.core.ui.theme
 
-import androidx.compose.ui.graphics.Color
+import br.com.fpagency.fptube.morphic.tokens.MorphicBrandPalette
+import br.com.fpagency.fptube.morphic.tokens.MorphicPalettes
 
-// Premium Blue Identity
-val PrimaryBlue = Color(0xFF007AFF)
-val PrimaryBlueDark = Color(0xFF0056B3)
-val SecondaryBlue = Color(0xFF5AC8FA)
+// Premium Blue Identity (FPtube Official Anchors)
+val PrimaryBlue = MorphicBrandPalette.PrimaryBlue
+val PrimaryBlueDark = MorphicBrandPalette.PrimaryBlueDark
+val SecondaryBlue = MorphicBrandPalette.SecondaryCyan
 
-// Neutral Palette - Dark Premium
-val DarkBackground = Color(0xFF080808)
-val DarkSurface = Color(0xFF121212)
-val DarkSurfaceContainer = Color(0xFF1C1C1E)
-val DarkSurfaceVariant = Color(0xFF2C2C2E)
+// Neutral Palette - Dark Digital Matter
+val DarkBackground = MorphicPalettes.Dark.canvas
+val DarkSurface = MorphicPalettes.Dark.surfaceCore
+val DarkSurfaceContainer = MorphicPalettes.Dark.surfaceSatin
+val DarkSurfaceVariant = MorphicPalettes.Dark.outline
 
-val DarkOnSurface = Color(0xFFF2F2F7)
-val DarkOnSurfaceVariant = Color(0xFFAEAEB2)
+val DarkOnSurface = MorphicPalettes.Dark.onSurface
+val DarkOnSurfaceVariant = MorphicPalettes.Dark.onSurfaceMuted
 
 // Semantic Colors
-val SuccessGreen = Color(0xFF34C759)
-val ErrorRed = Color(0xFFFF3B30)
-val WarningYellow = Color(0xFFFFCC00)
+val SuccessGreen = MorphicBrandPalette.SuccessGreen
+val ErrorRed = MorphicBrandPalette.ErrorRed
+val WarningYellow = MorphicBrandPalette.WarningAmber
 
-// Legacy / Support (To be replaced but kept for compatibility during migration if needed)
-val GoldStart = Color(0xFFFFB300)
-val OrangeEnd = Color(0xFFFF6D00)
+// Brand Accent (Official Launcher Icon Gradient)
+val GoldStart = MorphicBrandPalette.BrandSolarStart
+val OrangeEnd = MorphicBrandPalette.BrandFlameEnd

@@ -109,6 +109,11 @@ fun AboutScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
+            Text(
+                text = stringResource(id = UiR.string.fp_agency_credits),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
             
             Spacer(modifier = Modifier.height(48.dp))
             

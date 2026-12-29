@@ -22,6 +22,8 @@ import br.com.fpagency.fptube.data.DownloadDao
 import br.com.fpagency.fptube.data.DownloadStatus
 import br.com.fpagency.fptube.data.SettingsManager
 import br.com.fpagency.fptube.engine.DownloadEngine
+import br.com.fpagency.fptube.engine.DownloadTransferCoordinator
+import br.com.fpagency.fptube.engine.EngineConfigUpdater
 import br.com.fpagency.fptube.engine.EngineManager
 import br.com.fpagency.fptube.engine.InstagramExtractor
 import br.com.fpagency.fptube.engine.KwaiExtractor
@@ -47,7 +49,9 @@ class DownloadWorker @AssistedInject constructor(
     private val settingsManager: SettingsManager,
     private val engine: DownloadEngine,
     private val fileMover: FileMover,
-    private val engineManager: EngineManager
+    private val engineManager: EngineManager,
+    private val transferCoordinator: DownloadTransferCoordinator,
+    private val engineConfigUpdater: EngineConfigUpdater
 ) : CoroutineWorker(context, workerParams) {
 
     private val channelId = "FPtube_Downloads"
@@ -94,8 +98,8 @@ class DownloadWorker @AssistedInject constructor(
                 notifyUser(progressNotifId, fgInfo.notification)
             }
             
-            AppLogger.i("Worker: Iniciando download ${download.id}", "DownloadWorker")
-            downloadDao.updateStatus(downloadId, DownloadStatus.DOWNLOADING)
+            AppLogger.i("Worker: Aguardando slot de transferência para download ${download.id}", "DownloadWorker")
+            downloadDao.updateStatus(downloadId, DownloadStatus.QUEUED)
             
             val tempDir = File(context.noBackupFilesDir, "downloads")
             if (!tempDir.exists()) {
@@ -263,7 +267,7 @@ class DownloadWorker @AssistedInject constructor(
             var activeProgressJob: kotlinx.coroutines.Job? = null
             val workerScope = this
 
-            val progressCallback: (Float, Long, String) -> Unit = { progress, eta, speed ->
+            val progressCallback: (Float, Long, Long, Long, String) -> Unit = { progress, downloadedBytes, totalBytes, eta, speed ->
                 if (progress >= 0f && !isStopped && !isEngineFinished.get()) {
                     val now = System.currentTimeMillis()
                     if ((now - lastUpdate) > 1000 && activeProgressJob?.isActive != true) {
@@ -278,6 +282,8 @@ class DownloadWorker @AssistedInject constructor(
                                 downloadDao.update(
                                     current.copy(
                                         progress = progress.toInt(),
+                                        downloadedSize = if (downloadedBytes > 0L) downloadedBytes else current.downloadedSize,
+                                        totalSize = if (totalBytes > 0L) totalBytes else current.totalSize,
                                         speed = cleanSpeed,
                                         eta = formattedEta
                                     )
@@ -302,32 +308,57 @@ class DownloadWorker @AssistedInject constructor(
                 }
             }
 
-            var result = engine.execute(targetUrl, tempDir, targetFormat, options, extraArgs, processId, progressCallback)
-
-            // Se falhar por expiração de URL assinada ou restrição de cliente (HTTP 403/410),
-            // invalida cache e rotaciona pelos demais clientes disponíveis antes de falhar.
-            val maxRefreshRetries = if (download.platform == "YOUTUBE") 3 else 1
-            var refreshAttempt = 0
-            while (result.exitCode != 0 && !isStopped && refreshAttempt < maxRefreshRetries) {
-                refreshAttempt++
-                if (download.platform == "YOUTUBE") {
-                    lastResolvedYouTubeClient?.let { failedYouTubeClients.add(it) }
+            val preferredMaxConns = engineConfigUpdater.currentConfig.segmentedMaxConnections
+            val result = transferCoordinator.withTransferSlot(downloadId, preferredMaxConns) { effectiveMaxConns ->
+                if (isStopped) {
+                    return@withTransferSlot br.com.fpagency.fptube.engine.EngineResult(1, "", "Download cancelled")
                 }
-                AppLogger.w(
-                    "Tentativa $refreshAttempt falhou (${result.error}). Renovando URL sem cache (excluídos=$failedYouTubeClients)...",
-                    "DownloadWorker"
+                downloadDao.updateStatus(downloadId, DownloadStatus.DOWNLOADING)
+                var attemptResult = engine.executeWithStats(
+                    url = targetUrl,
+                    outputDir = tempDir,
+                    format = targetFormat,
+                    options = options,
+                    extraArgs = extraArgs,
+                    processId = processId,
+                    maxConnectionsOverride = effectiveMaxConns,
+                    onProgressWithStats = progressCallback
                 )
-                try {
-                    resolvePlatformStream(forceRefresh = true)
-                } catch (e: Exception) {
-                    AppLogger.w("Não foi possível resolver stream alternativo: ${e.message}", "DownloadWorker")
-                    break
+
+                val maxRefreshRetries = if (download.platform == "YOUTUBE") 3 else 1
+                var refreshAttempt = 0
+                while (attemptResult.exitCode != 0 && !isStopped && refreshAttempt < maxRefreshRetries) {
+                    if (attemptResult.error == "INSUFFICIENT_STORAGE") break
+                    refreshAttempt++
+                    if (download.platform == "YOUTUBE") {
+                        lastResolvedYouTubeClient?.let { failedYouTubeClients.add(it) }
+                    }
+                    AppLogger.w(
+                        "Tentativa $refreshAttempt falhou (${attemptResult.error}). Renovando URL sem cache (excluídos=$failedYouTubeClients)...",
+                        "DownloadWorker"
+                    )
+                    try {
+                        resolvePlatformStream(forceRefresh = true)
+                    } catch (e: Exception) {
+                        AppLogger.w("Não foi possível resolver stream alternativo: ${e.message}", "DownloadWorker")
+                        break
+                    }
+                    if (download.platform == "YOUTUBE" && lastResolvedYouTubeClient != null && lastResolvedYouTubeClient in failedYouTubeClients) {
+                        AppLogger.w("Todos os clientes YouTube disponíveis já falharam ($failedYouTubeClients).", "DownloadWorker")
+                        break
+                    }
+                    attemptResult = engine.executeWithStats(
+                        url = targetUrl,
+                        outputDir = tempDir,
+                        format = targetFormat,
+                        options = options,
+                        extraArgs = extraArgs,
+                        processId = processId,
+                        maxConnectionsOverride = effectiveMaxConns,
+                        onProgressWithStats = progressCallback
+                    )
                 }
-                if (download.platform == "YOUTUBE" && lastResolvedYouTubeClient != null && lastResolvedYouTubeClient in failedYouTubeClients) {
-                    AppLogger.w("Todos os clientes YouTube disponíveis já falharam ($failedYouTubeClients).", "DownloadWorker")
-                    break
-                }
-                result = engine.execute(targetUrl, tempDir, targetFormat, options, extraArgs, processId, progressCallback)
+                attemptResult
             }
 
             // Garante que nenhuma coroutine de progresso continue rodando ou sobrescreva o status final
@@ -341,15 +372,20 @@ class DownloadWorker @AssistedInject constructor(
                     if (!validateFileIntegrity(downloadedFile, download.downloadType)) {
                         throw Exception("Falha de integridade do arquivo. Arquivo incompleto ou corrompido.")
                     }
+                    val finalFileBytes = downloadedFile.length()
                     val locationUri = settingsManager.downloadLocationUri.first()
                     val finalPath = fileMover.moveToFinalLocation(downloadedFile, download.title, download.downloadType, locationUri)
                     
                     downloadDao.update(download.copy(
                         status = DownloadStatus.COMPLETED,
                         progress = 100,
+                        downloadedSize = finalFileBytes,
+                        totalSize = finalFileBytes,
                         filePath = finalPath,
                         speed = null,
-                        eta = null
+                        eta = null,
+                        lastError = null,
+                        stackTrace = null
                     ))
 
                     cancelNotification(progressNotifId)
@@ -357,7 +393,6 @@ class DownloadWorker @AssistedInject constructor(
                         showCompletionNotification(download.id, download.title)
                     }
                     
-                    // Limpeza total do diretório temporário após sucesso para remover fragmentos/logs
                     cleanupTempFilesForKey(tempDir, resumeKey)
                     
                     return@withContext Result.success()
@@ -369,12 +404,12 @@ class DownloadWorker @AssistedInject constructor(
             }
         } catch (e: Exception) {
             cancelNotification((10000 + download.id).toInt())
-            if (settingsManager.showCompletedNotification.first()) {
-                showFailureNotification(download.id, download.title, e.message)
-            }
             if (isStopped) {
                 AppLogger.i("Worker: Download ${download.id} parado (pausado ou cancelado)", "DownloadWorker")
                 return@withContext Result.success()
+            }
+            if (settingsManager.showCompletedNotification.first()) {
+                showFailureNotification(download.id, download.title, e.message)
             }
             AppLogger.e("Worker: Erro no download ${download.id}", "DownloadWorker", e)
             downloadDao.updateError(downloadId, DownloadStatus.FAILED, e.message ?: e.toString(), e.stackTraceToString())
@@ -384,8 +419,10 @@ class DownloadWorker @AssistedInject constructor(
                 val pid = currentProcessId
                 pid?.let { engine.cancel(it) }
                 
+                // Preserve .part/.seg on PAUSED and transient FAILED states so HTTP Range resume works.
+                // Clean up immediately only on explicit CANCELLED state.
                 val current = downloadDao.getDownloadById(downloadId)
-                if (current?.status == DownloadStatus.CANCELLED || current?.status == DownloadStatus.FAILED) {
+                if (current?.status == DownloadStatus.CANCELLED) {
                     try {
                         val tempDir = File(context.noBackupFilesDir, "downloads")
                         cleanupTempFilesForKey(tempDir, "dl_${downloadId}")

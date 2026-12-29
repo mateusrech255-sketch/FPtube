@@ -45,7 +45,9 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -54,6 +56,7 @@
 
         <activity
             android:name=".ui.share.ShareActivity"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.FPtube.Transparent"
             android:exported="true">
             <intent-filter>
@@ -66,7 +69,8 @@
         <activity
             android:name=".ui.player.VideoPlayerActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|layoutDirection|screenLayout"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|layoutDirection|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.FPtube" />
 
         <provider

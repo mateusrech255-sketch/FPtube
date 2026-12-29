@@ -1,46 +1,75 @@
 package br.com.fpagency.fptube.ui.search.compose
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import android.widget.Toast
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.fpagency.fptube.core.rememberNotificationPermissionGate
 import br.com.fpagency.fptube.core.ui.R
-import br.com.fpagency.fptube.core.ui.components.*
-import br.com.fpagency.fptube.engine.YoutubeDLUtils as EngineUtils
+import br.com.fpagency.fptube.engine.PlatformDetector
 import br.com.fpagency.fptube.engine.VideoFormat
-import br.com.fpagency.fptube.engine.VideoInfo
+import br.com.fpagency.fptube.morphic.components.MorphicBottomSheet
+import br.com.fpagency.fptube.morphic.components.MorphicButton
+import br.com.fpagency.fptube.morphic.components.MorphicEmptyState
+import br.com.fpagency.fptube.morphic.components.MorphicErrorState
+import br.com.fpagency.fptube.morphic.components.MorphicSegmentOption
+import br.com.fpagency.fptube.morphic.components.MorphicSegmentedSelector
+import br.com.fpagency.fptube.morphic.components.MorphicSkeleton
+import br.com.fpagency.fptube.morphic.components.MorphicSurface
+import br.com.fpagency.fptube.morphic.materials.MorphicMaterialType
+import br.com.fpagency.fptube.morphic.theme.MorphicTheme
+import br.com.fpagency.fptube.ui.morphic.links.MorphicFormatOptionCard
+import br.com.fpagency.fptube.ui.morphic.links.MorphicLinkInput
+import br.com.fpagency.fptube.ui.morphic.links.MorphicLinkPreviewCard
+import br.com.fpagency.fptube.ui.morphic.links.MorphicPlatformIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,17 +78,27 @@ fun SearchScreen(
     sharedUrl: String? = null,
     onUrlConsumed: () -> Unit = {}
 ) {
-    var urlText by remember { mutableStateOf("") }
-    val uiState by viewModel.uiState.collectAsState()
+    val palette = MorphicTheme.colors
+    val motion = MorphicTheme.motion
+    val isExpanded = MorphicTheme.context.windowSizeClass.isExpandedLayout
+
+    var urlText by rememberSaveable { mutableStateOf("") }
+    var showSheet by rememberSaveable { mutableStateOf(false) }
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val qualityMode by viewModel.qualityMode.collectAsStateWithLifecycle(initialValue = "Perguntar sempre")
+    val defaultDownloadType by viewModel.defaultDownloadType.collectAsStateWithLifecycle(initialValue = "Vídeo")
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showSheet by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
-    val qualityMode by viewModel.qualityMode.collectAsState(initial = "Perguntar sempre")
-    val defaultDownloadType by viewModel.defaultDownloadType.collectAsState(initial = "Vídeo")
     val context = LocalContext.current
     val downloadAddedMsg = stringResource(R.string.download_added)
     val requestNotificationThen = rememberNotificationPermissionGate(viewModel.settingsManager)
+
+    val detectedPlatform = remember(urlText) {
+        PlatformDetector.detect(urlText)
+    }
 
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null && sharedUrl != urlText) {
@@ -74,7 +113,9 @@ fun SearchScreen(
         if (state is SearchUiState.FastMetadataReady || state is SearchUiState.DeepScanReady) {
             focusManager.clearFocus()
             if (qualityMode == "Perguntar sempre") {
-                showSheet = true
+                if (!isExpanded) {
+                    showSheet = true
+                }
             } else {
                 showSheet = false
                 val type = if (defaultDownloadType.equals("Áudio", ignoreCase = true)) "audio" else "video"
@@ -82,7 +123,6 @@ fun SearchScreen(
                 val title: String
                 val thumb: String
                 val channel: String
-                
                 when (state) {
                     is SearchUiState.FastMetadataReady -> {
                         url = state.fastInfo.url
@@ -98,7 +138,6 @@ fun SearchScreen(
                     }
                     else -> return@LaunchedEffect
                 }
-
                 val format = if (state is SearchUiState.DeepScanReady && qualityMode == "Sempre máxima") {
                     filterFormats(state.consolidatedFormats, type).firstOrNull()
                 } else null
@@ -122,119 +161,198 @@ fun SearchScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Modern Header
-        Spacer(modifier = Modifier.height(32.dp))
-        Text(
-            text = stringResource(R.string.app_title),
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Black
-        )
-        Text(
-            text = stringResource(R.string.app_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            modifier = Modifier.padding(top = 8.dp)
-        )
-
-        Spacer(modifier = Modifier.height(48.dp))
-
-        // URL Input with Actions
-        FPTubeTextField(
-            value = urlText,
-            onValueChange = { 
-                urlText = it
-                viewModel.onUrlChanged(it)
-            },
-            placeholder = stringResource(R.string.url_hint),
-            leadingIcon = {
-                Icon(
-                    Icons.Outlined.Link,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+    val handleDownloadAction: (VideoFormat?, String) -> Unit = { format, type ->
+        val state = uiState
+        showSheet = false
+        urlText = ""
+        if (state is SearchUiState.FastMetadataReady) {
+            requestNotificationThen {
+                viewModel.download(
+                    url = state.fastInfo.url,
+                    title = state.fastInfo.title,
+                    thumb = state.fastInfo.thumbnail,
+                    channel = state.fastInfo.author,
+                    format = format,
+                    type = type
                 )
-            },
-            trailingIcon = {
-                Row(modifier = Modifier.padding(end = 8.dp)) {
-                    if (urlText.isNotEmpty()) {
-                        IconButton(onClick = { urlText = ""; viewModel.onUrlChanged("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = null)
-                        }
-                    }
-                    IconButton(onClick = { 
-                        clipboardManager.getText()?.text?.let { 
+                Toast.makeText(context, downloadAddedMsg, Toast.LENGTH_SHORT).show()
+            }
+        } else if (state is SearchUiState.DeepScanReady) {
+            requestNotificationThen {
+                viewModel.download(
+                    url = state.fastInfo.url,
+                    title = state.fullInfo.title ?: state.fastInfo.title,
+                    thumb = state.fullInfo.thumbnail ?: state.fastInfo.thumbnail,
+                    channel = state.fullInfo.uploader ?: state.fastInfo.author,
+                    format = format,
+                    type = type,
+                    playerClient = state.winningClient
+                )
+                Toast.makeText(context, downloadAddedMsg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val inputPanel: @Composable (Modifier) -> Unit = { panelMod ->
+        Column(
+            modifier = panelMod,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = stringResource(R.string.app_title),
+                style = MorphicTheme.typography.displayLarge,
+                color = palette.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = stringResource(R.string.app_subtitle),
+                style = MorphicTheme.typography.bodyLarge,
+                color = palette.onSurfaceMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            MorphicSurface(
+                modifier = Modifier.fillMaxWidth(),
+                material = MorphicMaterialType.SATIN,
+                shape = MorphicTheme.shapes.lgShape
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MorphicLinkInput(
+                        value = urlText,
+                        onValueChange = {
                             urlText = it
                             viewModel.onUrlChanged(it)
-                        }
-                    }) {
-                        Icon(Icons.Outlined.ContentPaste, contentDescription = null)
-                    }
+                        },
+                        onPasteClick = {
+                            clipboardManager.getText()?.text?.let { pasted ->
+                                urlText = pasted
+                                viewModel.onUrlChanged(pasted)
+                            }
+                        },
+                        onClearClick = {
+                            urlText = ""
+                            viewModel.onUrlChanged("")
+                        },
+                        isError = uiState is SearchUiState.Error
+                    )
+
+                    MorphicPlatformIndicator(
+                        rawUrl = urlText,
+                        platform = detectedPlatform
+                    )
+
+                    MorphicButton(
+                        text = stringResource(R.string.download_button),
+                        leadingIcon = Icons.Default.Download,
+                        onClick = {
+                            if (uiState is SearchUiState.FastMetadataReady || uiState is SearchUiState.DeepScanReady) {
+                                if (!isExpanded) showSheet = true
+                            } else {
+                                viewModel.startSearch(urlText)
+                            }
+                        },
+                        enabled = urlText.isNotBlank() && uiState !is SearchUiState.Loading
+                    )
                 }
             }
-        )
+        }
+    }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        FPTubePrimaryButton(
-            text = stringResource(R.string.download_button),
-            onClick = {
-                if (uiState is SearchUiState.FastMetadataReady || uiState is SearchUiState.DeepScanReady) {
-                    showSheet = true
-                } else {
-                    viewModel.startSearch(urlText)
-                }
-            },
-            enabled = urlText.isNotBlank() && uiState !is SearchUiState.Loading
-        )
-
-        Spacer(modifier = Modifier.height(48.dp))
-
-        // Status Area
+    val statusPanel: @Composable (Modifier) -> Unit = { panelMod ->
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .wrapContentHeight(),
+            modifier = panelMod,
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
                 targetState = uiState,
-                transitionSpec = {
-                    fadeIn() togetherWith fadeOut()
-                },
-                label = "status"
+                transitionSpec = { fadeIn(motion.commonSpec()) togetherWith fadeOut(motion.microSpec()) },
+                label = "search_status"
             ) { state ->
                 when (state) {
                     is SearchUiState.Loading -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(strokeWidth = 3.dp)
-                            Text(
-                                text = state.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(top = 16.dp),
-                                textAlign = TextAlign.Center
-                            )
+                        MorphicSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            material = MorphicMaterialType.CORE,
+                            shape = MorphicTheme.shapes.lgShape
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                CircularProgressIndicator(
+                                    color = palette.primary,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = state.message,
+                                    style = MorphicTheme.typography.bodyMedium,
+                                    color = palette.onSurfaceMuted,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                MorphicSkeleton(height = 64.dp)
+                            }
                         }
                     }
                     is SearchUiState.Error -> {
-                        FPTubeEmptyState(
+                        MorphicErrorState(
                             icon = Icons.Default.ErrorOutline,
                             title = stringResource(R.string.ops),
                             description = state.message
                         )
                     }
+                    is SearchUiState.FastMetadataReady, is SearchUiState.DeepScanReady -> {
+                        if (isExpanded) {
+                            MorphicSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                material = MorphicMaterialType.CORE,
+                                shape = MorphicTheme.shapes.lgShape
+                            ) {
+                                DownloadBottomSheetContent(
+                                    uiState = state,
+                                    onDownloadClick = handleDownloadAction,
+                                    applyBottomInset = false
+                                )
+                            }
+                        } else {
+                            val fast = when (state) {
+                                is SearchUiState.FastMetadataReady -> state.fastInfo
+                                is SearchUiState.DeepScanReady -> state.fastInfo
+                                else -> return@AnimatedContent
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MorphicLinkPreviewCard(
+                                    info = fast,
+                                    platformName = PlatformDetector.detect(fast.url).displayName
+                                )
+                                MorphicButton(
+                                    text = stringResource(R.string.download_now),
+                                    leadingIcon = Icons.Default.Download,
+                                    onClick = { showSheet = true }
+                                )
+                            }
+                        }
+                    }
                     else -> {
-                        FPTubeEmptyState(
+                        MorphicEmptyState(
                             icon = Icons.Outlined.FileDownload,
                             title = stringResource(R.string.ready_to_download),
-                            description = stringResource(R.string.paste_link_hint)
+                            description = stringResource(R.string.morphic_link_hint_supported)
                         )
                     }
                 }
@@ -242,318 +360,235 @@ fun SearchScreen(
         }
     }
 
-    if (showSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentWindowInsets = { WindowInsets(0) },
-            dragHandle = {
-                BottomSheetDefaults.DragHandle(
-                    modifier = Modifier.statusBarsPadding()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas)
+            .statusBarsPadding()
+            .imePadding()
+    ) {
+        if (isExpanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                inputPanel(
+                    Modifier
+                        .weight(0.95f)
+                        .verticalScroll(rememberScrollState())
+                )
+                statusPanel(
+                    Modifier
+                        .weight(1.05f)
+                        .verticalScroll(rememberScrollState())
                 )
             }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(modifier = Modifier.height(16.dp))
+                inputPanel(Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(28.dp))
+                statusPanel(Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+
+    if (showSheet && !isExpanded) {
+        MorphicBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = sheetState
         ) {
             DownloadBottomSheetContent(
                 uiState = uiState,
-                onDownloadClick = { format, type ->
-                    val state = uiState
-                    showSheet = false
-                    urlText = ""
-                    if (state is SearchUiState.FastMetadataReady) {
-                        requestNotificationThen {
-                            viewModel.download(
-                                url = state.fastInfo.url,
-                                title = state.fastInfo.title,
-                                thumb = state.fastInfo.thumbnail,
-                                channel = state.fastInfo.author,
-                                format = format,
-                                type = type
-                            )
-                        }
-                    } else if (state is SearchUiState.DeepScanReady) {
-                        requestNotificationThen {
-                            viewModel.download(
-                                url = state.fastInfo.url,
-                                title = state.fullInfo.title ?: state.fastInfo.title,
-                                thumb = state.fullInfo.thumbnail ?: state.fastInfo.thumbnail,
-                                channel = state.fullInfo.uploader ?: state.fastInfo.author,
-                                format = format,
-                                type = type,
-                                playerClient = state.winningClient
-                            )
-                        }
-                    }
-                }
+                onDownloadClick = handleDownloadAction,
+                applyBottomInset = true
             )
         }
     }
 }
 
 @Composable
-fun SkeletonFormatItem() {
-    val infiniteTransition = rememberInfiniteTransition(label = "skeleton")
-    val skeletonAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.1f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "alpha"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(72.dp)
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = skeletonAlpha))
-    )
-}
-
-@Composable
 fun DownloadBottomSheetContent(
     uiState: SearchUiState,
-    onDownloadClick: (VideoFormat?, String) -> Unit
+    onDownloadClick: (VideoFormat?, String) -> Unit,
+    applyBottomInset: Boolean = true
 ) {
-    var selectedType by remember { mutableStateOf("video") }
-    var selectedFormat by remember { mutableStateOf<VideoFormat?>(null) }
+    val palette = MorphicTheme.colors
+    var selectedType by rememberSaveable { mutableStateOf("video") }
+    var selectedFormatId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val fastInfo = when (uiState) {
         is SearchUiState.FastMetadataReady -> uiState.fastInfo
         is SearchUiState.DeepScanReady -> uiState.fastInfo
         else -> null
     }
-
     val fullInfo = if (uiState is SearchUiState.DeepScanReady) uiState.fullInfo else null
     val consolidatedFormats = if (uiState is SearchUiState.DeepScanReady) uiState.consolidatedFormats else null
     val filteredFormats = remember(consolidatedFormats, selectedType) {
         consolidatedFormats?.let { filterFormats(it, selectedType) }
     }
 
-    LaunchedEffect(filteredFormats) {
-        if (!filteredFormats.isNullOrEmpty()) {
-            selectedFormat = filteredFormats[0]
-        }
+    val selectedFormat = remember(filteredFormats, selectedFormatId) {
+        filteredFormats?.firstOrNull { it.formatId == selectedFormatId }
+            ?: filteredFormats?.firstOrNull()
     }
 
-    Column(
-        modifier = Modifier
+    val videoLabel = stringResource(R.string.video_format)
+    val audioLabel = stringResource(R.string.audio_format)
+    val segmentOptions = remember(videoLabel, audioLabel) {
+        listOf(
+            MorphicSegmentOption("video", videoLabel, Icons.Default.Movie),
+            MorphicSegmentOption("audio", audioLabel, Icons.Default.MusicNote)
+        )
+    }
+
+    val rootMod = if (applyBottomInset) {
+        Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-    ) {
+    } else {
+        Modifier.fillMaxWidth()
+    }
+
+    Column(modifier = rootMod) {
         Column(
             modifier = Modifier
-                .heightIn(max = 420.dp)
+                .heightIn(max = 440.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = 8.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp)
         ) {
-        
-        // Premium Info Section
-        fastInfo?.let { info ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Card(
-                    modifier = Modifier.size(120.dp, 68.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-                ) {
-                    AsyncImage(
-                        model = info.thumbnail,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-                Spacer(modifier = Modifier.width(16.dp))
-                Column {
-                    Text(
-                        text = info.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2
-                    )
-                    Text(
-                        text = info.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth(),
-            space = 8.dp
-        ) {
-            SegmentedButton(
-                selected = selectedType == "video",
-                onClick = { selectedType = "video"; selectedFormat = null },
-                shape = RoundedCornerShape(12.dp),
-                icon = { Icon(Icons.Default.Movie, null) }
-            ) {
-                Text(stringResource(R.string.video_format))
-            }
-            SegmentedButton(
-                selected = selectedType == "audio",
-                onClick = { selectedType = "audio"; selectedFormat = null },
-                shape = RoundedCornerShape(12.dp),
-                icon = { Icon(Icons.Default.MusicNote, null) }
-            ) {
-                Text(stringResource(R.string.audio_format))
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = if (selectedType == "audio") "Qualidades de Áudio Disponíveis" else stringResource(R.string.available_resolutions),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (filteredFormats != null) {
-            if (filteredFormats.isEmpty()) {
-                Text(stringResource(R.string.no_formats_found), modifier = Modifier.padding(16.dp))
-            } else {
-                filteredFormats.forEach { format ->
-                    FormatItem(
-                        format = format,
-                        isSelected = selectedFormat?.formatId == format.formatId,
-                        onClick = { selectedFormat = format }
-                    )
-                }
-            }
-        } else if (uiState is SearchUiState.FastMetadataReady && uiState.isScanningFormats) {
-            FPTubeCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.5.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = "Buscando resoluções (1080p, 720p...)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Aguarde enquanto extraímos todas as qualidades disponíveis...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else if (uiState is SearchUiState.FastMetadataReady) {
-            // Caso de Fallback (Extração simples)
-            FPTubeCard(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.padding(start = 16.dp)) {
-                        Text(stringResource(R.string.single_quality), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.single_quality_desc), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        } else {
-            Column {
-                repeat(4) {
-                    SkeletonFormatItem()
-                }
-            }
-        }
-
-        }
-
-        Surface(
-            tonalElevation = 8.dp,
-            shadowElevation = 16.dp,
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(24.dp)
-            ) {
-                val buttonText = when {
-                    consolidatedFormats != null -> stringResource(R.string.download_now)
-                    uiState is SearchUiState.FastMetadataReady -> stringResource(R.string.download_now)
-                    else -> stringResource(R.string.fetching_resolutions)
-                }
-
-                FPTubePrimaryButton(
-                    text = buttonText,
-                    onClick = { onDownloadClick(selectedFormat, selectedType) },
-                    enabled = (selectedFormat != null) || (fullInfo == null && uiState is SearchUiState.FastMetadataReady)
+            fastInfo?.let { info ->
+                MorphicLinkPreviewCard(
+                    info = info,
+                    platformName = PlatformDetector.detect(info.url).displayName
                 )
+                Spacer(modifier = Modifier.height(16.dp))
             }
-        }
-    }
-}
 
-@Composable
-fun FormatItem(format: VideoFormat, isSelected: Boolean, onClick: () -> Unit) {
-    val (friendlyName, subtext) = getFriendlyInfo(format)
-    
-    FPTubeCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        onClick = onClick
-    ) {
-        Row(
+            MorphicSegmentedSelector(
+                options = segmentOptions,
+                selectedId = selectedType,
+                onSelected = {
+                    selectedType = it
+                    selectedFormatId = null
+                }
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = if (selectedType == "audio") {
+                    stringResource(R.string.audio_qualities_available)
+                } else {
+                    stringResource(R.string.available_resolutions)
+                },
+                style = MorphicTheme.typography.labelLarge,
+                color = palette.onSurfaceMuted
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (filteredFormats != null) {
+                if (filteredFormats.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.no_formats_found),
+                        style = MorphicTheme.typography.bodyMedium,
+                        color = palette.onSurfaceMuted,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    filteredFormats.forEach { format ->
+                        val (friendlyName, friendlyDesc) = getFriendlyInfo(format)
+                        MorphicFormatOptionCard(
+                            format = format,
+                            friendlyName = friendlyName,
+                            friendlyDesc = friendlyDesc,
+                            isSelected = selectedFormat?.formatId == format.formatId,
+                            onClick = { selectedFormatId = format.formatId }
+                        )
+                    }
+                }
+            } else if (uiState is SearchUiState.FastMetadataReady && uiState.isScanningFormats) {
+                MorphicSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    material = MorphicMaterialType.CORE,
+                    shape = MorphicTheme.shapes.mdShape
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = palette.primary
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.scanning_resolutions_title),
+                                style = MorphicTheme.typography.titleSmall,
+                                color = palette.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.scanning_resolutions_desc),
+                                style = MorphicTheme.typography.bodyMedium,
+                                color = palette.onSurfaceMuted
+                            )
+                        }
+                    }
+                }
+            } else if (uiState is SearchUiState.FastMetadataReady) {
+                MorphicSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    material = MorphicMaterialType.CORE,
+                    shape = MorphicTheme.shapes.mdShape
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = palette.primary)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.single_quality),
+                                style = MorphicTheme.typography.titleSmall,
+                                color = palette.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.single_quality_desc),
+                                style = MorphicTheme.typography.bodyMedium,
+                                color = palette.onSurfaceMuted
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        Box(
             modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = friendlyName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtext,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.alpha(0.7f)
-                )
-                val ext = (format.ext ?: "BIN").uppercase()
-                val fps = format.fps
-                val fpsStr = if (fps > 30) " • $fps fps" else ""
-                val sizeStr = if (format.fileSize > 0) " • ~${EngineUtils.formatSize(format.fileSize)}" else ""
-                Text(
-                    text = "$ext$fpsStr$sizeStr",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            RadioButton(
-                selected = isSelected,
-                onClick = null,
-                colors = RadioButtonDefaults.colors(
-                    selectedColor = MaterialTheme.colorScheme.primary
-                )
+            MorphicButton(
+                text = stringResource(R.string.download_now),
+                leadingIcon = Icons.Default.Download,
+                onClick = { onDownloadClick(selectedFormat, selectedType) },
+                enabled = (selectedFormat != null) || (fullInfo == null && uiState is SearchUiState.FastMetadataReady)
             )
         }
     }
@@ -582,19 +617,20 @@ private fun parseHeightFromFormat(format: VideoFormat): Int {
 
 private fun filterFormats(allFormats: List<VideoFormat>, type: String): List<VideoFormat> {
     return when (type) {
-        "video" -> allFormats.filter { 
-            parseHeightFromFormat(it) > 0 || 
-            (it.vcodec != null && it.vcodec != "none") || 
-            allFormats.size == 1
+        "video" -> allFormats.filter {
+            parseHeightFromFormat(it) > 0 ||
+                (it.vcodec != null && it.vcodec != "none") ||
+                allFormats.size == 1
         }
-        "audio" -> allFormats.filter { 
-            (it.vcodec == "none") || 
-            (parseHeightFromFormat(it) <= 0 && it.acodec != null && it.acodec != "none")
+        "audio" -> allFormats.filter {
+            (it.vcodec == "none") ||
+                (parseHeightFromFormat(it) <= 0 && it.acodec != null && it.acodec != "none")
         }
         else -> allFormats
-    }.sortedWith(compareByDescending<VideoFormat> { parseHeightFromFormat(it) }
-        .thenByDescending { it.fps }
-        .thenByDescending { it.tbr }
+    }.sortedWith(
+        compareByDescending<VideoFormat> { parseHeightFromFormat(it) }
+            .thenByDescending { it.fps }
+            .thenByDescending { it.tbr }
     )
 }
 
@@ -602,7 +638,7 @@ private fun filterFormats(allFormats: List<VideoFormat>, type: String): List<Vid
 private fun getFriendlyInfo(format: VideoFormat): Pair<String, String> {
     val height = parseHeightFromFormat(format)
     val isVideo = height > 0 || (format.vcodec != null && format.vcodec != "none")
-    
+
     return if (!isVideo) {
         val abr = format.abr ?: 0
         val bitrate = if (abr > 0) "${abr}K" else ""

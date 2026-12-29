@@ -24,7 +24,7 @@ fun LegalOnboardingScreen(
     onAccept: () -> Unit,
     onDecline: () -> Unit
 ) {
-    var isChecked by remember { mutableStateOf(false) }
+    var isChecked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var activeDocument by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val privacyTitle = stringResource(UiR.string.privacy_policy)

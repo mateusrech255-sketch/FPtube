@@ -97,22 +97,52 @@ object FormatUtils {
         return if (fps != null && fps > 0) "${fps} FPS" else null
     }
 
-    fun formatSizeProgress(downloadedSize: Long, totalSize: Long, progress: Int, filePath: String? = null): String {
+    /**
+     * Pure in-memory progress formatter.
+     * Deliberately performs zero filesystem I/O so it is safe to call during Compose layout/recomposition.
+     */
+    fun formatSizeProgress(downloadedSize: Long, totalSize: Long, progress: Int, @Suppress("UNUSED_PARAMETER") filePath: String? = null): String {
         if (totalSize > 0) {
             val downloaded = if (downloadedSize > 0) downloadedSize else (totalSize * progress) / 100
             return "${formatSize(downloaded)} / ${formatSize(totalSize)}"
         }
 
-        if (filePath != null) {
-            try {
-                val file = File(filePath)
-                if (file.exists() && file.length() > 0) {
-                    return formatSize(file.length())
-                }
-            } catch (e: Exception) { /* silent */ }
-        }
-
         if (downloadedSize > 0) return formatSize(downloadedSize)
         return ""
+    }
+
+    fun formatDurationSeconds(seconds: Int?): String? {
+        if (seconds == null || seconds <= 0) return null
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    fun formatPlaybackTimeMs(ms: Long): String {
+        val safeSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+        val h = safeSec / 3600
+        val m = (safeSec % 3600) / 60
+        val s = safeSec % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    fun parseDurationToSeconds(duration: String?): Int {
+        if (duration.isNullOrBlank()) return 0
+        val parts = duration.trim().split(":").mapNotNull { it.toIntOrNull() }
+        return when (parts.size) {
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            2 -> parts[0] * 60 + parts[1]
+            1 -> parts[0]
+            else -> 0
+        }
     }
 }

@@ -274,4 +274,112 @@
     <string name="legal_onboarding_accept" tools:ignore="MissingTranslation">Concordar e Continuar</string>
     <string name="legal_onboarding_decline" tools:ignore="MissingTranslation">Sair</string>
     <string name="error_youtube_disabled_play" tools:ignore="MissingTranslation">Esta edição de loja (Google Play) não oferece suporte ao download de links do YouTube.</string>
+    <string name="theme_amoled" tools:ignore="MissingTranslation">AMOLED</string>
+    <string name="theme_high_contrast" tools:ignore="MissingTranslation">Alto contraste</string>
+    <string name="appearance_header" tools:ignore="MissingTranslation">Aparência</string>
+    <string name="morphic_quality_title" tools:ignore="MissingTranslation">Qualidade visual FP Morphic</string>
+    <string name="morphic_quality_auto" tools:ignore="MissingTranslation">Auto (Adaptativo)</string>
+    <string name="morphic_quality_essential" tools:ignore="MissingTranslation">Essential</string>
+    <string name="morphic_quality_balanced" tools:ignore="MissingTranslation">Balanced</string>
+    <string name="morphic_quality_advanced" tools:ignore="MissingTranslation">Advanced</string>
+    <string name="morphic_quality_ultra" tools:ignore="MissingTranslation">Ultra</string>
+    <string name="morphic_quality_effective" tools:ignore="MissingTranslation">Nível ativo: %1$s</string>
+    <string name="morphic_motion_intensity" tools:ignore="MissingTranslation">Intensidade das animações</string>
+    <string name="motion_standard" tools:ignore="MissingTranslation">Padrão</string>
+    <string name="motion_gentle" tools:ignore="MissingTranslation">Suave</string>
+    <string name="motion_reduced" tools:ignore="MissingTranslation">Reduzida</string>
+    <string name="morphic_ambient_lighting" tools:ignore="MissingTranslation">Iluminação contextual</string>
+    <string name="morphic_ambient_desc" tools:ignore="MissingTranslation">Adapta sutilmente os tons ao redor da mídia com base na miniatura.</string>
+    <string name="accessibility_header" tools:ignore="MissingTranslation">Acessibilidade</string>
+    <string name="reduce_motion_title" tools:ignore="MissingTranslation">Reduzir movimento</string>
+    <string name="reduce_motion_desc" tools:ignore="MissingTranslation">Simplifica transições e desativa animações contínuas.</string>
+    <string name="high_contrast_title" tools:ignore="MissingTranslation">Alto contraste</string>
+    <string name="high_contrast_desc" tools:ignore="MissingTranslation">Aumenta a legibilidade de textos, ícones e bordas.</string>
+    <string name="haptic_feedback_title" tools:ignore="MissingTranslation">Feedback háptico</string>
+    <string name="haptic_feedback_desc" tools:ignore="MissingTranslation">Vibração sutil em confirmações e controles principais.</string>
+    <string name="playback_header" tools:ignore="MissingTranslation">Reprodução</string>
+    <string name="default_playback_speed" tools:ignore="MissingTranslation">Velocidade padrão</string>
+    <string name="resume_playback_title" tools:ignore="MissingTranslation">Retomar reprodução</string>
+    <string name="resume_playback_desc" tools:ignore="MissingTranslation">Continua automaticamente do ponto onde você parou.</string>
+    <string name="seek_interval_title" tools:ignore="MissingTranslation">Intervalo de avanço/retrocesso</string>
+    <string name="auto_miniplayer_title" tools:ignore="MissingTranslation">MiniPlayer ao voltar</string>
+    <string name="auto_miniplayer_desc" tools:ignore="MissingTranslation">Mantém a mídia em reprodução ao minimizar o player.</string>
+    <string name="player_cinema_mode" tools:ignore="MissingTranslation">Modo Cinema</string>
+    <string name="player_pip" tools:ignore="MissingTranslation">Picture-in-Picture</string>
+    <string name="player_speed" tools:ignore="MissingTranslation">Velocidade</string>
+    <string name="player_tracks" tools:ignore="MissingTranslation">Faixas</string>
+    <string name="player_audio_track" tools:ignore="MissingTranslation">Faixa de áudio</string>
+    <string name="player_subtitles" tools:ignore="MissingTranslation">Legendas</string>
+    <string name="player_subtitles_off" tools:ignore="MissingTranslation">Desativadas</string>
+    <string name="player_aspect_fit" tools:ignore="MissingTranslation">Ajustar à tela</string>
+    <string name="player_aspect_zoom" tools:ignore="MissingTranslation">Preencher</string>
+    <string name="player_rotate" tools:ignore="MissingTranslation">Girar tela</string>
+    <string name="player_minimize" tools:ignore="MissingTranslation">Minimizar player</string>
+    <string name="player_open_external" tools:ignore="MissingTranslation">Abrir externamente</string>
+    <string name="player_no_external_app" tools:ignore="MissingTranslation">Nenhum aplicativo encontrado para reproduzir vídeo.</string>
+    <string name="player_buffering" tools:ignore="MissingTranslation">Carregando mídia…</string>
+    <string name="player_error_title" tools:ignore="MissingTranslation">Não foi possível reproduzir</string>
+    <string name="player_rewind_seconds" tools:ignore="MissingTranslation">Voltar %1$d segundos</string>
+    <string name="player_forward_seconds" tools:ignore="MissingTranslation">Avançar %1$d segundos</string>
+    <string name="player_open_with" tools:ignore="MissingTranslation">Abrir com…</string>
+    <string name="miniplayer_expand" tools:ignore="MissingTranslation">Expandir player</string>
+    <string name="miniplayer_close" tools:ignore="MissingTranslation">Fechar miniplayer</string>
+    <string name="link_valid_https" tools:ignore="MissingTranslation">Conexão HTTPS segura</string>
+    <string name="link_unsupported" tools:ignore="MissingTranslation">Formato de link não reconhecido</string>
+    <string name="audio_qualities_available" tools:ignore="MissingTranslation">Qualidades de áudio disponíveis</string>
+    <string name="scanning_resolutions_title" tools:ignore="MissingTranslation">Analisando resoluções disponíveis…</string>
+    <string name="scanning_resolutions_desc" tools:ignore="MissingTranslation">Aguarde enquanto extraímos as opções reais da fonte.</string>
+    <string name="paste_clipboard" tools:ignore="MissingTranslation">Colar link</string>
+    <string name="clear_input" tools:ignore="MissingTranslation">Limpar campo</string>
+    <string name="share_error_title" tools:ignore="MissingTranslation">Erro ao processar link</string>
+    <string name="share_started_title" tools:ignore="MissingTranslation">Download iniciado!</string>
+    <string name="share_started_desc" tools:ignore="MissingTranslation">Sua mídia foi adicionada à fila e está sendo transferida em segundo plano.</string>
+    <string name="view_downloads" tools:ignore="MissingTranslation">Ver downloads</string>
+    <string name="sort_by" tools:ignore="MissingTranslation">Ordenar</string>
+    <string name="sort_date_desc" tools:ignore="MissingTranslation">Mais recentes</string>
+    <string name="sort_date_asc" tools:ignore="MissingTranslation">Mais antigos</string>
+    <string name="sort_name" tools:ignore="MissingTranslation">Nome (A–Z)</string>
+    <string name="sort_size" tools:ignore="MissingTranslation">Maior tamanho</string>
+    <string name="sort_duration" tools:ignore="MissingTranslation">Maior duração</string>
+    <string name="sort_platform" tools:ignore="MissingTranslation">Plataforma</string>
+    <string name="sort_media_type" tools:ignore="MissingTranslation">Tipo de mídia</string>
+    <string name="view_grid" tools:ignore="MissingTranslation">Visualização em grade</string>
+    <string name="view_list" tools:ignore="MissingTranslation">Visualização em lista</string>
+    <string name="media_details" tools:ignore="MissingTranslation">Detalhes da mídia</string>
+    <string name="storage_available_short" tools:ignore="MissingTranslation">%1$s livres</string>
+    <string name="status_preparing" tools:ignore="MissingTranslation">PREPARANDO</string>
+    <string name="status_merging" tools:ignore="MissingTranslation">PROCESSANDO</string>
+    <string name="status_resuming" tools:ignore="MissingTranslation">RETOMANDO</string>
+    <string name="folder_default_mediastore" tools:ignore="MissingTranslation">Padrão do Android (MediaStore)</string>
+    <string name="folder_custom_saf" tools:ignore="MissingTranslation">Pasta personalizada (SAF)</string>
+    <string name="reset_default_folder" tools:ignore="MissingTranslation">Restaurar pasta padrão</string>
+    <string name="insufficient_storage_error" tools:ignore="MissingTranslation">Espaço insuficiente para concluir o download.</string>
+    <string name="privacy_header" tools:ignore="MissingTranslation">Privacidade</string>
+    <string name="privacy_summary_card" tools:ignore="MissingTranslation">Privacidade por padrão: sem conta obrigatória, sem telemetria em nuvem, sem anúncios e 100% compatível com Scoped Storage (zero permissões invasivas de arquivos).</string>
+    <string name="edition_foss" tools:ignore="MissingTranslation">Edição FOSS</string>
+    <string name="edition_play" tools:ignore="MissingTranslation">Edição Google Play</string>
+    <string name="fp_agency_credits" tools:ignore="MissingTranslation">Desenvolvido por FP Agency • FP Morphic</string>
+    <string name="morphic_tagline" tools:ignore="MissingTranslation">Beyond Glass. Beyond Static.</string>
+    <string name="official_repository" tools:ignore="MissingTranslation">Repositório oficial (GitHub)</string>
+    <string name="clean_temp_cache" tools:ignore="MissingTranslation">Limpar cache e temporários antigos</string>
+    <string name="clean_temp_done" tools:ignore="MissingTranslation">Limpeza concluída: %1$s liberados</string>
+    <string name="detail_platform" tools:ignore="MissingTranslation">Plataforma</string>
+    <string name="detail_channel" tools:ignore="MissingTranslation">Canal / Autor</string>
+    <string name="detail_resolution" tools:ignore="MissingTranslation">Resolução</string>
+    <string name="detail_format" tools:ignore="MissingTranslation">Formato / Codec</string>
+    <string name="detail_size" tools:ignore="MissingTranslation">Tamanho</string>
+    <string name="detail_location" tools:ignore="MissingTranslation">Local</string>
+    <string name="detail_duration" tools:ignore="MissingTranslation">Duração</string>
+    <string name="audio_quality_fast_m4a" tools:ignore="MissingTranslation">M4A rápido (128 kbps)</string>
+    <string name="audio_quality_high_m4a" tools:ignore="MissingTranslation">M4A alta (192 kbps)</string>
+    <string name="audio_quality_best" tools:ignore="MissingTranslation">Melhor áudio disponível</string>
+    <string name="brand_fptube_morphic" tools:ignore="MissingTranslation">FPtube • Powered by FP Morphic</string>
+    <string name="simultaneous_capped_note" tools:ignore="MissingTranslation">Pool global protegido em até 24 conexões HTTP simultâneas.</string>
+    <string name="morphic_nav_active_badge" tools:ignore="MissingTranslation">%1$d downloads ativos</string>
+    <string name="selection_toggle" tools:ignore="MissingTranslation">Selecionar itens</string>
+    <string name="morphic_link_hint_supported" tools:ignore="MissingTranslation">Cole um link HTTPS público de uma plataforma compatível.</string>
+    <string name="force_update_title" tools:ignore="MissingTranslation">Atualize o FPtube</string>
+    <string name="force_update_message" tools:ignore="MissingTranslation">A nova versão já está disponível. É necessário atualizar o app para continuar acessando todos os recursos.</string>
+    <string name="force_update_action" tools:ignore="MissingTranslation">Atualizar agora</string>
+    <string name="force_update_icon_desc" tools:ignore="MissingTranslation">Nova atualização disponível</string>
 </resources>

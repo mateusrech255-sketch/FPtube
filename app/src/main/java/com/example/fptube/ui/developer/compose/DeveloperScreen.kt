@@ -42,7 +42,11 @@ fun DeveloperScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(logs) { log ->
+                items(
+                    items = logs,
+                    key = { it.id },
+                    contentType = { "log" }
+                ) { log ->
                     LogItem(log)
                     HorizontalDivider(modifier = Modifier.alpha(0.1f))
                 }

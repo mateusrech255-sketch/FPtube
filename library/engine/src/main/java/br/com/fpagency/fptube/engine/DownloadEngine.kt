@@ -26,7 +26,8 @@ data class EngineResult(
 class DownloadEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val segmentedDownloader: SegmentedDownloader,
-    private val engineConfigUpdater: EngineConfigUpdater
+    private val engineConfigUpdater: EngineConfigUpdater,
+    private val globalBandwidthController: BandwidthController
 ) {
     private val activeProcesses = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -43,6 +44,25 @@ class DownloadEngine @Inject constructor(
         extraArgs: List<Pair<String, String>> = emptyList(),
         processId: String? = null,
         onProgress: (Float, Long, String) -> Unit
+    ): EngineResult = executeWithStats(
+        url = url,
+        outputDir = outputDir,
+        format = format,
+        options = options,
+        extraArgs = extraArgs,
+        processId = processId,
+        onProgressWithStats = { progress, _, _, eta, speed -> onProgress(progress, eta, speed) }
+    )
+
+    suspend fun executeWithStats(
+        url: String,
+        outputDir: File,
+        format: String,
+        options: Map<String, String> = emptyMap(),
+        extraArgs: List<Pair<String, String>> = emptyList(),
+        processId: String? = null,
+        maxConnectionsOverride: Int? = null,
+        onProgressWithStats: (progress: Float, downloadedBytes: Long, totalBytes: Long, etaSeconds: Long, speedStr: String) -> Unit
     ): EngineResult = withContext(Dispatchers.IO) {
         if (processId != null) {
             activeProcesses.add(processId)
@@ -58,6 +78,7 @@ class DownloadEngine @Inject constructor(
                 ?: rules.visionOsUserAgent
             val audioUrl = options["audio_url"]?.takeIf { it.isNotBlank() }
             val maxBytesPerSec = options["max_bytes_per_sec"]?.toLongOrNull() ?: 0L
+            val useGlobalLimiter = globalBandwidthController.getGlobalLimitBytesPerSec() > 0L
 
             val baseId = options["resume_key"]?.takeIf { it.isNotBlank() }
                 ?: processId
@@ -71,36 +92,39 @@ class DownloadEngine @Inject constructor(
                 var shouldCleanupParts = false
 
                 try {
-                    val videoSuccess = segmentedDownloader.download(
+                    val videoSuccess = segmentedDownloader.downloadWithStats(
                         streamUrl = url,
                         targetFile = tempVideoFile,
                         userAgent = userAgent,
                         rules = rules,
                         maxBytesPerSec = maxBytesPerSec,
+                        maxConnectionsOverride = maxConnectionsOverride,
+                        globalBandwidthController = if (useGlobalLimiter) globalBandwidthController else null,
                         isCancelled = cancelCheck
-                    ) { progress, eta, speedStr ->
-                        onProgress(progress * 0.90f, eta, speedStr)
+                    ) { progress, downloaded, total, eta, speedStr ->
+                        onProgressWithStats(progress * 0.90f, downloaded, total, eta, speedStr)
                     }
                     if (!videoSuccess.first) {
-                        if (!cancelCheck()) {
-                            shouldCleanupParts = true
-                        }
+                        // Preserve .part/.seg for transient network failures so retry can resume;
+                        // DownloadWorker cleans up explicitly on CANCELLED.
                         return@withContext EngineResult(1, "", videoSuccess.second)
                     }
 
-                    val audioSuccess = segmentedDownloader.download(
+                    val audioSuccess = segmentedDownloader.downloadWithStats(
                         streamUrl = audioUrl,
                         targetFile = tempAudioFile,
                         userAgent = userAgent,
                         rules = rules,
                         maxBytesPerSec = maxBytesPerSec,
+                        maxConnectionsOverride = maxConnectionsOverride,
+                        globalBandwidthController = if (useGlobalLimiter) globalBandwidthController else null,
                         isCancelled = cancelCheck
-                    ) { progress, eta, speedStr ->
-                        onProgress(90f + (progress * 0.07f), eta, speedStr)
+                    ) { progress, downloaded, total, eta, speedStr ->
+                        onProgressWithStats(90f + (progress * 0.07f), downloaded, total, eta, speedStr)
                     }
 
                     if (audioSuccess.first && tempAudioFile.exists() && tempAudioFile.length() > 0L) {
-                        onProgress(98f, 1L, "Mesclando áudio/vídeo...")
+                        onProgressWithStats(98f, outputFile.length(), 0L, 1L, "Mesclando áudio/vídeo...")
                         val muxed = muxVideoAndAudio(tempVideoFile, tempAudioFile, outputFile, ext, processId)
                         if (muxed && outputFile.exists() && outputFile.length() > 0L) {
                             shouldCleanupParts = true
@@ -127,19 +151,19 @@ class DownloadEngine @Inject constructor(
             } else {
                 val targetHeight = options["target_height"]?.toIntOrNull() ?: 0
                 val dlWeight = if (targetHeight > 0) 0.85f else 1.0f
-                val result = segmentedDownloader.download(
+                val result = segmentedDownloader.downloadWithStats(
                     streamUrl = url,
                     targetFile = outputFile,
                     userAgent = userAgent,
                     rules = rules,
                     maxBytesPerSec = maxBytesPerSec,
+                    maxConnectionsOverride = maxConnectionsOverride,
+                    globalBandwidthController = if (useGlobalLimiter) globalBandwidthController else null,
                     isCancelled = cancelCheck
-                ) { progress, eta, speedStr ->
-                    onProgress(progress * dlWeight, eta, speedStr)
+                ) { progress, downloaded, total, eta, speedStr ->
+                    onProgressWithStats(progress * dlWeight, downloaded, total, eta, speedStr)
                 }
                 if (!result.first) {
-                    // Preserva arquivo parcial + .seg se pausado/cancelado pelo worker para eventual retomada;
-                    // DownloadWorker.finally limpa em caso de CANCELLED ou FAILED.
                     return@withContext EngineResult(1, "", result.second)
                 }
             }
@@ -154,7 +178,7 @@ class DownloadEngine @Inject constructor(
                         targetShortSide = targetHeight,
                         shouldCancel = cancelCheck
                     ) { upProg ->
-                        onProgress(85f + (upProg * 0.14f), 1L, "Processando ${targetHeight}p...")
+                        onProgressWithStats(85f + (upProg * 0.14f), outputFile.length(), outputFile.length(), 1L, "Processando ${targetHeight}p...")
                     }
                     if (didUpscale && upscaledTemp.exists() && upscaledTemp.length() > 0L) {
                         outputFile.delete()
@@ -171,7 +195,7 @@ class DownloadEngine @Inject constructor(
             if (shouldExtractAudio && outputFile.exists()) {
                 val audioOnlyTemp = File(outputDir, "temp_audio_${baseId}.part")
                 try {
-                    onProgress(98f, 1L, "Extraindo áudio...")
+                    onProgressWithStats(98f, outputFile.length(), outputFile.length(), 1L, "Extraindo áudio...")
                     val didExtract = extractAudioTrack(outputFile, audioOnlyTemp, processId)
                     if (didExtract && audioOnlyTemp.exists() && audioOnlyTemp.length() > 0L) {
                         outputFile.delete()
@@ -184,7 +208,8 @@ class DownloadEngine @Inject constructor(
                 }
             }
 
-            onProgress(100f, 0L, "Concluído")
+            val finalLen = if (outputFile.exists()) outputFile.length() else 0L
+            onProgressWithStats(100f, finalLen, finalLen, 0L, "Concluído")
             EngineResult(0, "Download completed successfully: ${outputFile.absolutePath}", "")
         } catch (e: CancellationException) {
             throw e

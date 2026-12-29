@@ -55,15 +55,12 @@ fun DiagnosticScreen(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) }
-                    )
-                }
-            }
+            br.com.fpagency.fptube.morphic.components.MorphicTabs(
+                tabs = tabs,
+                selectedIndex = selectedTab,
+                onTabSelected = { selectedTab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
 
             when (selectedTab) {
                 0 -> DeviceInfoTab(viewModel)
@@ -174,7 +171,11 @@ fun LogsTab(viewModel: DiagnosticViewModel) {
         }
 
         LazyColumn(modifier = Modifier.weight(1f)) {
-            items(filteredLogs) { log ->
+            items(
+                items = filteredLogs,
+                key = { it.id },
+                contentType = { "log" }
+            ) { log ->
                 LogItem(log)
                 HorizontalDivider(modifier = Modifier.alpha(0.1f))
             }
